@@ -46,6 +46,41 @@ export const AddAttachmentSheet: React.FC<Props> = ({
     onClose();
   };
 
+  const readWebFile = async (
+    uri: string,
+    webFile?: File,
+    mimeType?: string,
+    name?: string
+  ): Promise<{ persistentUri: string; docContent?: string }> => {
+    if (Platform.OS !== 'web') return { persistentUri: uri };
+    try {
+      const blob = webFile ?? (await (await fetch(uri)).blob());
+      const lowerName = (name || '').toLowerCase();
+      const isText =
+        (mimeType && mimeType.startsWith('text/')) ||
+        /\.(txt|md|json|csv|js|ts|tsx|jsx|html|css|py|java|xml|sql)$/.test(lowerName);
+
+      let docContent: string | undefined;
+      if (isText && blob.size < 512 * 1024) {
+        docContent = await blob.text();
+      }
+
+      // Convert files up to 5MB to persistent data URL so viewing & downloading still work after refresh
+      if (blob.size <= 5 * 1024 * 1024) {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(String(reader.result || uri));
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+        return { persistentUri: dataUrl, docContent };
+      }
+      return { persistentUri: uri, docContent };
+    } catch {
+      return { persistentUri: uri };
+    }
+  };
+
   const handlePickDocument = async () => {
     try {
       const result = await DocumentPicker.getDocumentAsync({
@@ -55,18 +90,25 @@ export const AddAttachmentSheet: React.FC<Props> = ({
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const file = result.assets[0];
+        const { persistentUri, docContent } = await readWebFile(
+          file.uri,
+          (file as any).file,
+          file.mimeType,
+          file.name
+        );
         onAddAttachment({
           id: `att-${Date.now()}`,
           type: file.mimeType?.startsWith('image/') ? 'image' : 'file',
           name: file.name || 'Uploaded File',
-          uri: file.uri,
+          uri: persistentUri,
           mimeType: file.mimeType,
           sizeBytes: file.size,
+          docContent,
           addedAt: new Date().toISOString(),
         });
         resetAndClose();
       }
-    } catch (err) {
+    } catch {
       Alert.alert('File Picker Error', 'Could not open document picker.');
     }
   };
@@ -84,11 +126,13 @@ export const AddAttachmentSheet: React.FC<Props> = ({
         });
         if (!res.canceled && res.assets[0]) {
           const asset = res.assets[0];
+          const name = asset.fileName || `Photo_${new Date().toISOString().slice(0, 10)}.jpg`;
+          const { persistentUri } = await readWebFile(asset.uri, undefined, asset.mimeType, name);
           onAddAttachment({
             id: `att-${Date.now()}`,
             type: 'image',
-            name: asset.fileName || `Photo_${new Date().toISOString().slice(0, 10)}.jpg`,
-            uri: asset.uri,
+            name,
+            uri: persistentUri,
             mimeType: asset.mimeType || 'image/jpeg',
             sizeBytes: asset.fileSize,
             addedAt: new Date().toISOString(),
@@ -107,11 +151,13 @@ export const AddAttachmentSheet: React.FC<Props> = ({
         });
         if (!res.canceled && res.assets[0]) {
           const asset = res.assets[0];
+          const name = asset.fileName || `Image_${Date.now().toString().slice(-4)}.jpg`;
+          const { persistentUri } = await readWebFile(asset.uri, undefined, asset.mimeType, name);
           onAddAttachment({
             id: `att-${Date.now()}`,
             type: 'image',
-            name: asset.fileName || `Image_${Date.now().toString().slice(-4)}.jpg`,
-            uri: asset.uri,
+            name,
+            uri: persistentUri,
             mimeType: asset.mimeType || 'image/jpeg',
             sizeBytes: asset.fileSize,
             addedAt: new Date().toISOString(),

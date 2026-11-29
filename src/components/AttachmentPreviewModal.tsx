@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Image,
   Linking,
   Modal,
+  Platform,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -14,6 +16,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { Attachment } from '../types/classroom';
 import { COLORS } from '../theme/classroomTheme';
 import { formatFileSize } from '../utils/dateUtils';
+import { showNotice } from '../utils/confirmAlert';
 
 interface Props {
   attachment: Attachment | null;
@@ -21,18 +24,110 @@ interface Props {
 }
 
 export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose }) => {
+  const fileSource = attachment?.url || attachment?.uri || '';
+
+  const isPdf = useMemo(() => {
+    if (!attachment) return false;
+    const lower = attachment.name.toLowerCase();
+    return (
+      attachment.mimeType === 'application/pdf' ||
+      lower.endsWith('.pdf')
+    );
+  }, [attachment]);
+
+  const isImage = useMemo(() => {
+    if (!attachment) return false;
+    return (
+      attachment.type === 'image' ||
+      Boolean(attachment.mimeType?.startsWith('image/'))
+    );
+  }, [attachment]);
+
   if (!attachment) return null;
 
+  const canDownload = Boolean(fileSource || attachment.docContent);
+
   const handleOpenExternal = () => {
-    const target = attachment.url || attachment.uri;
-    if (target) {
-      Linking.openURL(target).catch(() => {});
+    if (!fileSource) return;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      // For data: URLs, convert to a Blob URL so browsers allow opening in a new tab
+      if (fileSource.startsWith('data:')) {
+        fetch(fileSource)
+          .then((r) => r.blob())
+          .then((blob) => {
+            const blobUrl = URL.createObjectURL(blob);
+            window.open(blobUrl, '_blank', 'noopener,noreferrer');
+          })
+          .catch(() => window.open(fileSource, '_blank', 'noopener,noreferrer'));
+        return;
+      }
+      window.open(fileSource, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    Linking.openURL(fileSource).catch(() => {});
+  };
+
+  const handleDownload = async () => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      try {
+        let href = fileSource;
+        let shouldRevoke = false;
+
+        if (!href && attachment.docContent) {
+          const blob = new Blob([attachment.docContent], { type: 'text/plain;charset=utf-8' });
+          href = URL.createObjectURL(blob);
+          shouldRevoke = true;
+        } else if (href.startsWith('data:')) {
+          const blob = await (await fetch(href)).blob();
+          href = URL.createObjectURL(blob);
+          shouldRevoke = true;
+        }
+
+        if (!href) {
+          showNotice('Unavailable', 'This file has no downloadable content.');
+          return;
+        }
+
+        const link = document.createElement('a');
+        link.href = href;
+        link.download = attachment.name || 'download';
+        link.target = '_blank';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        if (shouldRevoke) {
+          setTimeout(() => URL.revokeObjectURL(href), 4000);
+        }
+      } catch {
+        handleOpenExternal();
+      }
+      return;
+    }
+
+    // Native iOS / Android: open URL or share sheet
+    if (fileSource) {
+      try {
+        await Share.share({
+          title: attachment.name,
+          url: fileSource,
+          message: attachment.url ? `${attachment.name}\n${attachment.url}` : attachment.name,
+        });
+      } catch {
+        Linking.openURL(fileSource).catch(() => {});
+      }
+    } else if (attachment.docContent) {
+      await Share.share({
+        title: attachment.name,
+        message: `${attachment.name}\n\n${attachment.docContent}`,
+      });
     }
   };
 
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={styles.container}>
+        {/* Google Classroom / Drive-style Preview Top Bar */}
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose} style={styles.iconBtn}>
             <MaterialIcons name="arrow-back" size={24} color={COLORS.textPrimary} />
@@ -42,59 +137,126 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
               {attachment.name}
             </Text>
             <Text style={styles.sub}>
-              {attachment.type.toUpperCase()}
+              {attachment.mimeType || attachment.type.toUpperCase()}
               {attachment.sizeBytes ? ` • ${formatFileSize(attachment.sizeBytes)}` : ''}
             </Text>
           </View>
-          {attachment.url && (
-            <TouchableOpacity onPress={handleOpenExternal} style={styles.iconBtn}>
-              <MaterialIcons name="open-in-new" size={22} color={COLORS.googleBlue} />
+
+          {canDownload && attachment.type !== 'link' && (
+            <TouchableOpacity
+              onPress={handleDownload}
+              style={styles.iconBtn}
+              accessibilityLabel="Download file"
+            >
+              <MaterialIcons name="download" size={23} color={COLORS.textPrimary} />
+            </TouchableOpacity>
+          )}
+
+          {!!fileSource && (
+            <TouchableOpacity
+              onPress={handleOpenExternal}
+              style={styles.iconBtn}
+              accessibilityLabel="Open in new tab"
+            >
+              <MaterialIcons name="open-in-new" size={21} color={COLORS.googleBlue} />
             </TouchableOpacity>
           )}
         </View>
 
-        <ScrollView contentContainerStyle={styles.body}>
-          {attachment.type === 'image' && attachment.uri ? (
-            <Image
-              source={{ uri: attachment.uri }}
-              style={styles.fullImage}
-              resizeMode="contain"
+        {/* Body */}
+        {isPdf && fileSource && Platform.OS === 'web' ? (
+          <View style={styles.pdfWrapper}>
+            {/* @ts-ignore: iframe is valid in react-native-web */}
+            <iframe
+              src={fileSource}
+              title={attachment.name}
+              style={{
+                width: '100%',
+                height: '100%',
+                border: 'none',
+                backgroundColor: '#525659',
+              }}
             />
-          ) : attachment.docContent ? (
-            <View style={styles.docPage}>
-              <Text style={styles.docTitle}>{attachment.name}</Text>
-              <View style={styles.docDivider} />
-              <Text style={styles.docContent}>{attachment.docContent}</Text>
-            </View>
-          ) : attachment.type === 'link' ? (
-            <View style={styles.centerCard}>
-              <View style={styles.bigIcon}>
-                <MaterialIcons name="language" size={40} color={COLORS.googleBlue} />
-              </View>
-              <Text style={styles.cardTitle}>{attachment.name}</Text>
-              <Text style={styles.urlText}>{attachment.url}</Text>
-              <TouchableOpacity style={styles.primaryBtn} onPress={handleOpenExternal}>
-                <Text style={styles.primaryBtnText}>Open link in browser</Text>
+            <View style={styles.pdfFooterBar}>
+              <TouchableOpacity style={styles.primaryBtnRow} onPress={handleDownload}>
+                <MaterialIcons name="download" size={18} color="#FFFFFF" />
+                <Text style={styles.primaryBtnText}>Download PDF</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.secondaryBtnRow} onPress={handleOpenExternal}>
+                <MaterialIcons name="open-in-new" size={18} color={COLORS.googleBlue} />
+                <Text style={styles.secondaryBtnText}>Open full screen</Text>
               </TouchableOpacity>
             </View>
-          ) : (
-            <View style={styles.centerCard}>
-              <View style={styles.bigIcon}>
-                <MaterialIcons name="insert-drive-file" size={40} color={COLORS.textSecondary} />
+          </View>
+        ) : (
+          <ScrollView contentContainerStyle={styles.body}>
+            {isImage && fileSource ? (
+              <View>
+                <Image
+                  source={{ uri: fileSource }}
+                  style={styles.fullImage}
+                  resizeMode="contain"
+                />
+                <View style={styles.actionRowCenter}>
+                  <TouchableOpacity style={styles.primaryBtnRow} onPress={handleDownload}>
+                    <MaterialIcons name="download" size={18} color="#FFFFFF" />
+                    <Text style={styles.primaryBtnText}>Download image</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-              <Text style={styles.cardTitle}>{attachment.name}</Text>
-              <Text style={styles.fileMeta}>
-                {attachment.mimeType || 'Attached file'}
-                {attachment.sizeBytes ? ` • ${formatFileSize(attachment.sizeBytes)}` : ''}
-              </Text>
-              {attachment.uri && (
-                <Text style={styles.uriHint} numberOfLines={2}>
-                  Stored locally: {attachment.uri}
+            ) : attachment.docContent ? (
+              <View style={styles.docPage}>
+                <View style={styles.docHeaderRow}>
+                  <Text style={styles.docTitle}>{attachment.name}</Text>
+                  <TouchableOpacity style={styles.smallDownloadBtn} onPress={handleDownload}>
+                    <MaterialIcons name="download" size={16} color={COLORS.googleBlue} />
+                    <Text style={styles.smallDownloadText}>Download</Text>
+                  </TouchableOpacity>
+                </View>
+                <View style={styles.docDivider} />
+                <Text style={styles.docContent}>{attachment.docContent}</Text>
+              </View>
+            ) : attachment.type === 'link' ? (
+              <View style={styles.centerCard}>
+                <View style={styles.bigIcon}>
+                  <MaterialIcons name="language" size={40} color={COLORS.googleBlue} />
+                </View>
+                <Text style={styles.cardTitle}>{attachment.name}</Text>
+                <Text style={styles.urlText}>{attachment.url}</Text>
+                <TouchableOpacity style={styles.primaryBtn} onPress={handleOpenExternal}>
+                  <Text style={styles.primaryBtnText}>Open link in browser</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={styles.centerCard}>
+                <View style={styles.bigIcon}>
+                  <MaterialIcons
+                    name={isPdf ? 'picture-as-pdf' : 'insert-drive-file'}
+                    size={40}
+                    color={isPdf ? COLORS.googleRed : COLORS.googleBlue}
+                  />
+                </View>
+                <Text style={styles.cardTitle}>{attachment.name}</Text>
+                <Text style={styles.fileMeta}>
+                  {attachment.mimeType || 'Attached file'}
+                  {attachment.sizeBytes ? ` • ${formatFileSize(attachment.sizeBytes)}` : ''}
                 </Text>
-              )}
-            </View>
-          )}
-        </ScrollView>
+                <View style={styles.actionRowCenter}>
+                  <TouchableOpacity style={styles.primaryBtnRow} onPress={handleDownload}>
+                    <MaterialIcons name="download" size={18} color="#FFFFFF" />
+                    <Text style={styles.primaryBtnText}>Download file</Text>
+                  </TouchableOpacity>
+                  {!!fileSource && (
+                    <TouchableOpacity style={styles.secondaryBtnRow} onPress={handleOpenExternal}>
+                      <MaterialIcons name="open-in-new" size={18} color={COLORS.googleBlue} />
+                      <Text style={styles.secondaryBtnText}>Open</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+            )}
+          </ScrollView>
+        )}
       </SafeAreaView>
     </Modal>
   );
@@ -131,15 +293,28 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     marginTop: 1,
   },
+  pdfWrapper: {
+    flex: 1,
+  },
+  pdfFooterBar: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    backgroundColor: COLORS.surface,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderLight,
+  },
   body: {
     flexGrow: 1,
     padding: 16,
   },
   fullImage: {
     width: '100%',
-    height: 480,
+    height: 460,
     borderRadius: 8,
-    backgroundColor: '#000000',
+    backgroundColor: '#111111',
   },
   docPage: {
     backgroundColor: COLORS.surface,
@@ -149,10 +324,31 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderLight,
     minHeight: 360,
   },
+  docHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
   docTitle: {
+    flex: 1,
     fontSize: 18,
     fontWeight: '600',
     color: COLORS.textPrimary,
+  },
+  smallDownloadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
+    backgroundColor: COLORS.googleBlueLight,
+  },
+  smallDownloadText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.googleBlue,
   },
   docDivider: {
     height: 1,
@@ -199,11 +395,13 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     marginTop: 6,
   },
-  uriHint: {
-    fontSize: 11,
-    color: COLORS.textTertiary,
-    marginTop: 12,
-    textAlign: 'center',
+  actionRowCenter: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 20,
+    flexWrap: 'wrap',
   },
   primaryBtn: {
     marginTop: 20,
@@ -212,8 +410,33 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 6,
   },
+  primaryBtnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.googleBlue,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 6,
+  },
   primaryBtnText: {
     color: '#FFFFFF',
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  secondaryBtnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 6,
+  },
+  secondaryBtnText: {
+    color: COLORS.googleBlue,
     fontWeight: '600',
     fontSize: 14,
   },
