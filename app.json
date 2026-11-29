@@ -1,0 +1,70 @@
+{
+  "expo": {
+    "name": "Google Classroom",
+    "slug": "classroom-clone",
+    "scheme": "classroomclone",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFFFFF"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.pup.classroomclone",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Take photos to attach to your Classroom assignments.",
+        "NSPhotoLibraryUsageDescription": "Choose photos to attach to your Classroom assignments."
+      }
+    },
+    "android": {
+      "package": "com.pup.classroomclone",
+      "adaptiveIcon": {
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/android-icon-foreground.png"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.RECORD_AUDIO"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-web-browser",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Google Classroom to access your photos to attach work.",
+          "cameraPermission": "Allow Google Classroom to use your camera to attach photos."
+        }
+      ],
+      [
+        "expo-document-picker",
+        {
+          "iCloudContainerEnvironment": "Production"
+        }
+      ],
+      "expo-splash-screen"
+    ],
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "Google Classroom",
+      "shortName": "Classroom",
+      "display": "standalone",
+      "backgroundColor": "#FFFFFF",
+      "themeColor": "#FFFFFF",
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "2ea6d4c7-8986-44b1-9360-1a576aad10d8"
+      }
+    }
+  }
+}
