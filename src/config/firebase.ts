@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
 import { getAuth, Auth } from 'firebase/auth';
 import { getFirestore, Firestore } from 'firebase/firestore';
@@ -24,7 +25,8 @@ export const isFirebaseConfigured = Boolean(
 
 export const isGoogleOAuthConfigured = Boolean(
   isFirebaseConfigured &&
-    (GOOGLE_OAUTH_CONFIG.webClientId ||
+    (Platform.OS === 'web' ||
+      GOOGLE_OAUTH_CONFIG.webClientId ||
       GOOGLE_OAUTH_CONFIG.androidClientId ||
       GOOGLE_OAUTH_CONFIG.iosClientId)
 );

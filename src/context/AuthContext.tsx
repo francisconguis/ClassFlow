@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
@@ -6,6 +7,8 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithCredential,
+  signInWithPopup,
+  signInWithRedirect,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
 import { User } from '../types/classroom';
@@ -126,15 +129,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
-    if (!isGoogleOAuthConfigured) {
+    if (!isGoogleOAuthConfigured || !auth) {
       setAuthError(
-        'Firebase & Google OAuth keys are not set in .env yet. See SETUP_STANDALONE_AND_FIREBASE.md, or tap "Continue in Demo Mode".'
+        'Firebase keys are not set yet. Add your EXPO_PUBLIC_FIREBASE_* keys in Netlify Environment Variables (or .env), or tap "Continue in Offline Demo Mode".'
       );
       return;
     }
+
+    // On Web / iOS Safari PWA, use Firebase Auth's built-in Google provider directly
+    if (Platform.OS === 'web') {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      try {
+        await signInWithPopup(auth, provider);
+        await AsyncStorage.setItem(AUTH_MODE_KEY, 'google');
+      } catch (err: any) {
+        const code = err?.code || '';
+        if (
+          code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment'
+        ) {
+          try {
+            await signInWithRedirect(auth, provider);
+          } catch (redirectErr: any) {
+            setAuthError(redirectErr?.message || 'Google sign-in failed.');
+          }
+        } else if (code !== 'auth/popup-closed-by-user') {
+          setAuthError(err?.message || 'Google sign-in failed.');
+        }
+      }
+      return;
+    }
+
     try {
       await promptAsync();
-    } catch (e) {
+    } catch {
       setAuthError('Could not launch Google Sign-In.');
     }
   }, [promptAsync]);
