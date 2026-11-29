@@ -17,6 +17,7 @@ import { Attachment } from '../types/classroom';
 import { COLORS } from '../theme/classroomTheme';
 import { formatFileSize } from '../utils/dateUtils';
 import { showNotice } from '../utils/confirmAlert';
+import { getOfficeKind, isImageFile, isPdfFile } from '../utils/officePreview';
 
 interface Props {
   attachment: Attachment | null;
@@ -28,20 +29,23 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
 
   const isPdf = useMemo(() => {
     if (!attachment) return false;
-    const lower = attachment.name.toLowerCase();
-    return (
-      attachment.mimeType === 'application/pdf' ||
-      lower.endsWith('.pdf')
-    );
+    return isPdfFile(attachment.name, attachment.mimeType);
   }, [attachment]);
 
   const isImage = useMemo(() => {
     if (!attachment) return false;
-    return (
-      attachment.type === 'image' ||
-      Boolean(attachment.mimeType?.startsWith('image/'))
-    );
+    return attachment.type === 'image' || isImageFile(attachment.name, attachment.mimeType);
   }, [attachment]);
+
+  const officeKind = useMemo(() => {
+    if (!attachment) return null;
+    return getOfficeKind(attachment.name, attachment.mimeType);
+  }, [attachment]);
+
+  const officeEmbedUrl = useMemo(() => {
+    if (!officeKind || !attachment?.url || !/^https?:\/\//i.test(attachment.url)) return null;
+    return `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(attachment.url)}`;
+  }, [officeKind, attachment]);
 
   if (!attachment) return null;
 
@@ -164,7 +168,27 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
         </View>
 
         {/* Body */}
-        {isPdf && fileSource && Platform.OS === 'web' ? (
+        {officeEmbedUrl && Platform.OS === 'web' ? (
+          <View style={styles.pdfWrapper}>
+            {/* @ts-ignore: iframe is valid in react-native-web */}
+            <iframe
+              src={officeEmbedUrl}
+              title={attachment.name}
+              style={{
+                width: '100%',
+                height: '100%',
+                border: 'none',
+                backgroundColor: '#F1F3F4',
+              }}
+            />
+            <View style={styles.pdfFooterBar}>
+              <TouchableOpacity style={styles.primaryBtnRow} onPress={handleDownload}>
+                <MaterialIcons name="download" size={18} color="#FFFFFF" />
+                <Text style={styles.primaryBtnText}>Download {attachment.name.split('.').pop()?.toUpperCase()}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : isPdf && fileSource && Platform.OS === 'web' ? (
           <View style={styles.pdfWrapper}>
             {/* @ts-ignore: iframe is valid in react-native-web */}
             <iframe
@@ -231,9 +255,27 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
               <View style={styles.centerCard}>
                 <View style={styles.bigIcon}>
                   <MaterialIcons
-                    name={isPdf ? 'picture-as-pdf' : 'insert-drive-file'}
+                    name={
+                      isPdf
+                        ? 'picture-as-pdf'
+                        : officeKind === 'slides'
+                        ? 'slideshow'
+                        : officeKind === 'word'
+                        ? 'description'
+                        : officeKind === 'sheets'
+                        ? 'table-chart'
+                        : 'insert-drive-file'
+                    }
                     size={40}
-                    color={isPdf ? COLORS.googleRed : COLORS.googleBlue}
+                    color={
+                      isPdf
+                        ? COLORS.googleRed
+                        : officeKind === 'slides'
+                        ? '#E37400'
+                        : officeKind === 'sheets'
+                        ? '#137333'
+                        : COLORS.googleBlue
+                    }
                   />
                 </View>
                 <Text style={styles.cardTitle}>{attachment.name}</Text>

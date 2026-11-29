@@ -4,6 +4,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { Attachment } from '../types/classroom';
 import { COLORS } from '../theme/classroomTheme';
 import { formatFileSize } from '../utils/dateUtils';
+import { getOfficeKind, isImageFile, isPdfFile } from '../utils/officePreview';
 
 interface AttachmentChipProps {
   attachment: Attachment;
@@ -18,12 +19,14 @@ function getAttachmentMeta(att: Attachment): {
   bg: string;
   subtitle: string;
 } {
-  if (att.type === 'image') {
+  const sizeStr = formatFileSize(att.sizeBytes);
+  if (att.type === 'image' || isImageFile(att.name, att.mimeType)) {
+    const ext = att.name.split('.').pop()?.toUpperCase() || 'Image';
     return {
       icon: 'image',
       color: '#D93025',
       bg: '#FCE8E6',
-      subtitle: formatFileSize(att.sizeBytes) || 'Image',
+      subtitle: sizeStr ? `${ext} • ${sizeStr}` : ext,
     };
   }
   if (att.type === 'link') {
@@ -40,28 +43,44 @@ function getAttachmentMeta(att: Attachment): {
       subtitle: host,
     };
   }
-  if (att.type === 'doc') {
-    return {
-      icon: 'description',
-      color: '#1A73E8',
-      bg: '#E8F0FE',
-      subtitle: 'Google Docs',
-    };
-  }
-  const lower = att.name.toLowerCase();
-  if (lower.endsWith('.pdf')) {
+  if (isPdfFile(att.name, att.mimeType)) {
     return {
       icon: 'picture-as-pdf',
       color: '#D93025',
       bg: '#FCE8E6',
-      subtitle: formatFileSize(att.sizeBytes) || 'PDF',
+      subtitle: sizeStr ? `PDF • ${sizeStr}` : 'PDF',
+    };
+  }
+  const officeKind = getOfficeKind(att.name, att.mimeType);
+  if (officeKind === 'word' || att.type === 'doc') {
+    return {
+      icon: 'description',
+      color: '#1A73E8',
+      bg: '#E8F0FE',
+      subtitle: sizeStr ? `Word / Doc • ${sizeStr}` : 'Document',
+    };
+  }
+  if (officeKind === 'slides') {
+    return {
+      icon: 'slideshow',
+      color: '#E37400',
+      bg: '#FEF7E0',
+      subtitle: sizeStr ? `Presentation • ${sizeStr}` : 'Presentation',
+    };
+  }
+  if (officeKind === 'sheets') {
+    return {
+      icon: 'table-chart',
+      color: '#137333',
+      bg: '#E6F4EA',
+      subtitle: sizeStr ? `Spreadsheet • ${sizeStr}` : 'Spreadsheet',
     };
   }
   return {
     icon: 'insert-drive-file',
     color: '#5F6368',
     bg: '#F1F3F4',
-    subtitle: formatFileSize(att.sizeBytes) || 'File',
+    subtitle: sizeStr || 'File',
   };
 }
 
@@ -79,8 +98,9 @@ export const AttachmentChip: React.FC<AttachmentChipProps> = ({
       onPress={onPress}
       style={[styles.card, compact && styles.cardCompact]}
     >
-      {attachment.type === 'image' && attachment.uri ? (
-        <Image source={{ uri: attachment.uri }} style={styles.thumb} />
+      {(attachment.type === 'image' || isImageFile(attachment.name, attachment.mimeType)) &&
+      (attachment.uri || attachment.url) ? (
+        <Image source={{ uri: attachment.uri || attachment.url }} style={styles.thumb} />
       ) : (
         <View style={[styles.iconBox, { backgroundColor: meta.bg }]}>
           <MaterialIcons name={meta.icon} size={20} color={meta.color} />

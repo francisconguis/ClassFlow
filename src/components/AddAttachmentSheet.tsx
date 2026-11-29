@@ -15,6 +15,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { Attachment } from '../types/classroom';
 import { COLORS } from '../theme/classroomTheme';
+import { extractOfficePreviewText, isImageFile } from '../utils/officePreview';
 
 interface Props {
   visible: boolean;
@@ -63,6 +64,8 @@ export const AddAttachmentSheet: React.FC<Props> = ({
       let docContent: string | undefined;
       if (isText && blob.size < 512 * 1024) {
         docContent = await blob.text();
+      } else if (/\.(docx|pptx|xlsx)$/.test(lowerName) && blob.size <= 10 * 1024 * 1024) {
+        docContent = await extractOfficePreviewText(blob, name || '');
       }
 
       // Convert files up to 5MB to persistent data URL so viewing & downloading still work after refresh
@@ -98,7 +101,7 @@ export const AddAttachmentSheet: React.FC<Props> = ({
         );
         onAddAttachment({
           id: `att-${Date.now()}`,
-          type: file.mimeType?.startsWith('image/') ? 'image' : 'file',
+          type: isImageFile(file.name, file.mimeType) ? 'image' : 'file',
           name: file.name || 'Uploaded File',
           uri: persistentUri,
           mimeType: file.mimeType,
