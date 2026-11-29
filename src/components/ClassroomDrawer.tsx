@@ -62,17 +62,10 @@ export const ClassroomDrawer: React.FC<Props> = ({
         <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose} />
         <Animated.View style={[styles.drawer, { transform: [{ translateX: slideAnim }] }]}>
           <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
-            {/* Google Classroom Header */}
+            {/* ClassFlow Header */}
             <View style={styles.brandRow}>
-              <Text style={styles.brandGoogle}>
-                <Text style={{ color: '#4285F4' }}>G</Text>
-                <Text style={{ color: '#EA4335' }}>o</Text>
-                <Text style={{ color: '#FBBC05' }}>o</Text>
-                <Text style={{ color: '#4285F4' }}>g</Text>
-                <Text style={{ color: '#34A853' }}>l</Text>
-                <Text style={{ color: '#EA4335' }}>e</Text>
-              </Text>
-              <Text style={styles.brandClassroom}> Classroom</Text>
+              <Text style={styles.brandPrimary}>Class</Text>
+              <Text style={styles.brandSecondary}>Flow</Text>
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false}>
@@ -254,15 +247,17 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.borderLight,
   },
-  brandGoogle: {
-    fontSize: 21,
-    fontWeight: '600',
-    letterSpacing: -0.3,
+  brandPrimary: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: COLORS.googleBlue,
+    letterSpacing: -0.4,
   },
-  brandClassroom: {
-    fontSize: 20,
-    fontWeight: '400',
-    color: COLORS.textSecondary,
+  brandSecondary: {
+    fontSize: 22,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+    letterSpacing: -0.3,
   },
   row: {
     flexDirection: 'row',

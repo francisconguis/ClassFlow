@@ -1,7 +1,7 @@
 {
-  "name": "Google Classroom",
-  "short_name": "Classroom",
-  "description": "Classroom helps classes communicate, save time, and stay organized.",
+  "name": "ClassFlow",
+  "short_name": "ClassFlow",
+  "description": "ClassFlow helps classes communicate, manage assignments, and stay organized.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -1,6 +1,6 @@
-# Google Classroom Clone (iOS, Android & Web PWA)
+# ClassFlow — Mobile & Web LMS (iOS, Android & PWA)
 
-A cross-platform **Google Classroom** mobile & web clone built with **React Native (Expo SDK 58)**, **TypeScript**, and **Firebase** (Auth, Cloud Firestore, and Storage). Designed to run as:
+A cross-platform **Learning Management System (LMS)** built with **React Native (Expo SDK 58)**, **TypeScript**, and **Firebase** (Auth, Cloud Firestore, and Storage). Designed to run as:
 
 - **iOS Home-Screen App (PWA)** via Netlify / Safari *Add to Home Screen* (free, full-screen, custom app icon)
 - **Standalone Android APK** via Expo EAS Cloud Build

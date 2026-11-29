@@ -567,7 +567,7 @@ export function createInitialSeedState(): SeedState {
       authorId: PROF_SANTOS.id,
       authorName: PROF_SANTOS.name,
       authorAvatarColor: PROF_SANTOS.avatarColor,
-      text: 'Good morning BSIT 3-1! Reminder that Project 3 prototypes will be demoed live via Expo Go during our next session. Make sure all files and links are turned in on Google Classroom before the deadline.',
+      text: 'Good morning BSIT 3-1! Reminder that Project 3 prototypes will be demoed live during our next session. Make sure all files and links are turned in on ClassFlow before the deadline.',
       attachments: [],
       comments: [
         {

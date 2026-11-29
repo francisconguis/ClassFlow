@@ -106,15 +106,8 @@ export const HomeScreen: React.FC<Props> = ({ onOpenDrawer, onNavigate }) => {
           <MaterialIcons name="menu" size={24} color={COLORS.textSecondary} />
         </TouchableOpacity>
         <View style={styles.brandWrap}>
-          <Text style={styles.brandGoogle}>
-            <Text style={{ color: '#4285F4' }}>G</Text>
-            <Text style={{ color: '#EA4335' }}>o</Text>
-            <Text style={{ color: '#FBBC05' }}>o</Text>
-            <Text style={{ color: '#4285F4' }}>g</Text>
-            <Text style={{ color: '#34A853' }}>l</Text>
-            <Text style={{ color: '#EA4335' }}>e</Text>
-          </Text>
-          <Text style={styles.brandClassroom}> Classroom</Text>
+          <Text style={styles.brandPrimary}>Class</Text>
+          <Text style={styles.brandSecondary}>Flow</Text>
         </View>
         <TouchableOpacity onPress={() => setAccountModalOpen(true)} style={styles.avatarBtn}>
           <Avatar name={currentUser.name} color={currentUser.avatarColor} size={32} />
@@ -323,13 +316,8 @@ export const HomeScreen: React.FC<Props> = ({ onOpenDrawer, onNavigate }) => {
               <TouchableOpacity onPress={() => setAccountModalOpen(false)}>
                 <MaterialIcons name="close" size={22} color={COLORS.textSecondary} />
               </TouchableOpacity>
-              <Text style={styles.brandGoogleSmall}>
-                <Text style={{ color: '#4285F4' }}>G</Text>
-                <Text style={{ color: '#EA4335' }}>o</Text>
-                <Text style={{ color: '#FBBC05' }}>o</Text>
-                <Text style={{ color: '#4285F4' }}>g</Text>
-                <Text style={{ color: '#34A853' }}>l</Text>
-                <Text style={{ color: '#EA4335' }}>e</Text>
+              <Text style={styles.brandPrimarySmall}>
+                Class<Text style={{ color: COLORS.textPrimary }}>Flow</Text>
               </Text>
               <View style={{ width: 22 }} />
             </View>
@@ -422,15 +410,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginLeft: 6,
   },
-  brandGoogle: {
-    fontSize: 20,
-    fontWeight: '600',
-    letterSpacing: -0.3,
+  brandPrimary: {
+    fontSize: 21,
+    fontWeight: '700',
+    color: COLORS.googleBlue,
+    letterSpacing: -0.4,
   },
-  brandClassroom: {
-    fontSize: 19,
-    fontWeight: '400',
-    color: COLORS.textSecondary,
+  brandSecondary: {
+    fontSize: 21,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+    letterSpacing: -0.3,
   },
   avatarBtn: {
     padding: 6,
@@ -639,9 +629,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 16,
   },
-  brandGoogleSmall: {
+  brandPrimarySmall: {
     fontSize: 18,
     fontWeight: '700',
+    color: COLORS.googleBlue,
   },
   accountProfileRow: {
     flexDirection: 'row',

@@ -192,7 +192,7 @@ export const SettingsScreen: React.FC<{ onOpenDrawer: () => void }> = ({ onOpenD
           onPress={() =>
             Alert.alert(
               'Reset demo data?',
-              'All local changes will be reset to the initial Google Classroom demo courses.',
+              'All local changes will be reset to the initial ClassFlow demo courses.',
               [
                 { text: 'Cancel', style: 'cancel' },
                 {
@@ -205,7 +205,7 @@ export const SettingsScreen: React.FC<{ onOpenDrawer: () => void }> = ({ onOpenD
           }
         >
           <MaterialIcons name="restart-alt" size={22} color={COLORS.googleRed} />
-          <Text style={styles.resetText}>Reset Classroom demo data</Text>
+          <Text style={styles.resetText}>Reset ClassFlow demo data</Text>
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>

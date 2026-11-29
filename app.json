@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Google Classroom",
-    "slug": "classroom-clone",
-    "scheme": "classroomclone",
+    "name": "ClassFlow",
+    "slug": "classflow-lms",
+    "scheme": "classflow",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -39,8 +39,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Google Classroom to access your photos to attach work.",
-          "cameraPermission": "Allow Google Classroom to use your camera to attach photos."
+          "photosPermission": "Allow ClassFlow to access your photos to attach work.",
+          "cameraPermission": "Allow ClassFlow to use your camera to attach photos."
         }
       ],
       [
@@ -54,8 +54,8 @@
     "web": {
       "bundler": "metro",
       "output": "single",
-      "name": "Google Classroom",
-      "shortName": "Classroom",
+      "name": "ClassFlow",
+      "shortName": "ClassFlow",
       "display": "standalone",
       "backgroundColor": "#FFFFFF",
       "themeColor": "#FFFFFF",

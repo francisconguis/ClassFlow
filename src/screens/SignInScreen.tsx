@@ -33,18 +33,11 @@ export const SignInScreen: React.FC = () => {
           resizeMode="contain"
         />
         <View style={styles.brandRow}>
-          <Text style={styles.brandGoogle}>
-            <Text style={{ color: '#4285F4' }}>G</Text>
-            <Text style={{ color: '#EA4335' }}>o</Text>
-            <Text style={{ color: '#FBBC05' }}>o</Text>
-            <Text style={{ color: '#4285F4' }}>g</Text>
-            <Text style={{ color: '#34A853' }}>l</Text>
-            <Text style={{ color: '#EA4335' }}>e</Text>
-          </Text>
-          <Text style={styles.brandClassroom}> Classroom</Text>
+          <Text style={styles.brandPrimary}>Class</Text>
+          <Text style={styles.brandSecondary}>Flow</Text>
         </View>
         <Text style={styles.tagline}>
-          Classroom helps classes communicate, save time, and stay organized.
+          ClassFlow helps classes communicate, manage assignments, and stay organized.
         </Text>
       </View>
 
@@ -115,15 +108,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 12,
   },
-  brandGoogle: {
-    fontSize: 28,
+  brandPrimary: {
+    fontSize: 30,
     fontWeight: '700',
-    letterSpacing: -0.4,
+    color: COLORS.googleBlue,
+    letterSpacing: -0.5,
   },
-  brandClassroom: {
-    fontSize: 27,
-    fontWeight: '400',
-    color: COLORS.textSecondary,
+  brandSecondary: {
+    fontSize: 30,
+    fontWeight: '500',
+    color: COLORS.textPrimary,
+    letterSpacing: -0.4,
   },
   tagline: {
     fontSize: 15,
