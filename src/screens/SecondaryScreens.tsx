@@ -17,6 +17,7 @@ import { CourseBannerPattern } from '../components/CourseBannerPattern';
 import { AttachmentChip } from '../components/AttachmentChip';
 import { AttachmentPreviewModal } from '../components/AttachmentPreviewModal';
 import { Avatar } from '../components/Avatar';
+import { showConfirm } from '../utils/confirmAlert';
 
 export const ArchivedClassesScreen: React.FC<{ onOpenDrawer: () => void }> = ({
   onOpenDrawer,
@@ -59,14 +60,13 @@ export const ArchivedClassesScreen: React.FC<{ onOpenDrawer: () => void }> = ({
                   <TouchableOpacity
                     style={styles.actionBtn}
                     onPress={() =>
-                      Alert.alert('Delete class?', 'This cannot be undone.', [
-                        { text: 'Cancel', style: 'cancel' },
-                        {
-                          text: 'Delete',
-                          style: 'destructive',
-                          onPress: () => deleteCourse(c.id),
-                        },
-                      ])
+                      showConfirm(
+                        'Delete class?',
+                        'This cannot be undone.',
+                        'Delete',
+                        () => deleteCourse(c.id),
+                        true
+                      )
                     }
                   >
                     <Text style={[styles.actionBtnText, { color: COLORS.googleRed }]}>Delete</Text>
@@ -190,17 +190,12 @@ export const SettingsScreen: React.FC<{ onOpenDrawer: () => void }> = ({ onOpenD
         <TouchableOpacity
           style={styles.resetRow}
           onPress={() =>
-            Alert.alert(
+            showConfirm(
               'Reset demo data?',
               'All local changes will be reset to the initial ClassFlow demo courses.',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Reset',
-                  style: 'destructive',
-                  onPress: () => resetDemoData(),
-                },
-              ]
+              'Reset',
+              () => resetDemoData(),
+              true
             )
           }
         >

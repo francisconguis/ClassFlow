@@ -30,6 +30,7 @@ import { AttachmentPreviewModal } from '../components/AttachmentPreviewModal';
 import { AddAttachmentSheet } from '../components/AddAttachmentSheet';
 import { CreateClassworkModal } from '../components/CreateClassworkModal';
 import { formatDueDate, formatShortDate, getSubmissionBadge } from '../utils/dateUtils';
+import { showConfirm, showNotice } from '../utils/confirmAlert';
 
 interface Props {
   courseId: string;
@@ -158,7 +159,7 @@ export const CourseScreen: React.FC<Props> = ({
 
   const handleCopyCode = async () => {
     await Clipboard.setStringAsync(course.code);
-    Alert.alert('Class code copied', `Code "${course.code}" copied to clipboard.`);
+    showNotice('Class code copied', `Code "${course.code}" copied to clipboard.`);
   };
 
   const renderClassworkIcon = (type: ClassworkType): keyof typeof MaterialIcons.glyphMap => {
@@ -314,14 +315,13 @@ export const CourseScreen: React.FC<Props> = ({
                   {ann.authorId === currentUser.id && (
                     <TouchableOpacity
                       onPress={() =>
-                        Alert.alert('Delete announcement?', 'This post will be removed.', [
-                          { text: 'Cancel', style: 'cancel' },
-                          {
-                            text: 'Delete',
-                            style: 'destructive',
-                            onPress: () => deleteAnnouncement(ann.id),
-                          },
-                        ])
+                        showConfirm(
+                          'Delete announcement?',
+                          'This post will be removed.',
+                          'Delete',
+                          () => deleteAnnouncement(ann.id),
+                          true
+                        )
                       }
                       style={{ padding: 4 }}
                     >

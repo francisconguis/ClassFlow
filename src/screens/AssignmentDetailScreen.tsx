@@ -23,6 +23,7 @@ import { AttachmentChip } from '../components/AttachmentChip';
 import { AttachmentPreviewModal } from '../components/AttachmentPreviewModal';
 import { AddAttachmentSheet } from '../components/AddAttachmentSheet';
 import { formatDueDate, formatShortDate, getSubmissionBadge } from '../utils/dateUtils';
+import { showConfirm, showNotice } from '../utils/confirmAlert';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -123,35 +124,29 @@ export const AssignmentDetailScreen: React.FC<Props> = ({
 
   const handleTurnInPress = () => {
     if (myAttachments.length === 0) {
-      Alert.alert(
+      showConfirm(
         'Mark as done?',
         `You didn't attach work for "${item.title}", so your teacher will just see it's done.`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Mark as done', onPress: () => turnInWork(item.id) },
-        ]
+        'Mark as done',
+        () => turnInWork(item.id)
       );
     } else {
       const count = myAttachments.length;
-      Alert.alert(
+      showConfirm(
         'Turn in your work?',
         `${count} attachment${count > 1 ? 's' : ''} will be submitted for "${item.title}".`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Turn in', onPress: () => turnInWork(item.id) },
-        ]
+        'Turn in',
+        () => turnInWork(item.id)
       );
     }
   };
 
   const handleUnsubmitPress = () => {
-    Alert.alert(
+    showConfirm(
       'Unsubmit?',
       'Unsubmit to add or change attachments. Don’t forget to resubmit once you’re done.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Unsubmit', onPress: () => unsubmitWork(item.id) },
-      ]
+      'Unsubmit',
+      () => unsubmitWork(item.id)
     );
   };
 
@@ -175,11 +170,11 @@ export const AssignmentDetailScreen: React.FC<Props> = ({
     if (!gradingSub) return;
     const numeric = parseFloat(gradeInput);
     if (isNaN(numeric) || numeric < 0) {
-      Alert.alert('Invalid grade', 'Please enter a valid numeric grade.');
+      showNotice('Invalid grade', 'Please enter a valid numeric grade.');
       return;
     }
     gradeAndReturnSubmission(item.id, gradingSub.studentId, numeric);
-    Alert.alert(
+    showNotice(
       'Work returned',
       `Returned ${numeric}${item.points ? `/${item.points}` : ''} to ${gradingSub.studentName}.`
     );

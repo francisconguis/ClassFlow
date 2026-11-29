@@ -23,6 +23,7 @@ import {
   JoinClassModal,
 } from '../components/CourseActionModals';
 import { formatDueDate, getSubmissionBadge } from '../utils/dateUtils';
+import { showConfirm, showNotice } from '../utils/confirmAlert';
 
 interface Props {
   onOpenDrawer: () => void;
@@ -78,18 +79,17 @@ export const HomeScreen: React.FC<Props> = ({ onOpenDrawer, onNavigate }) => {
   const handleCopyCode = async (course: Course) => {
     await Clipboard.setStringAsync(course.code);
     setMenuCourse(null);
-    Alert.alert('Copied', `Class code "${course.code}" copied to clipboard.`);
+    showNotice('Copied', `Class code "${course.code}" copied to clipboard.`);
   };
 
   const handleUnenroll = (course: Course) => {
     setMenuCourse(null);
-    Alert.alert(
+    showConfirm(
       `Unenroll from ${course.name}?`,
       'You will be removed from this class. Your files will remain in Classroom folders.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Unenroll', style: 'destructive', onPress: () => unenrollCourse(course.id) },
-      ]
+      'Unenroll',
+      () => unenrollCourse(course.id),
+      true
     );
   };
 
@@ -358,20 +358,15 @@ export const HomeScreen: React.FC<Props> = ({ onOpenDrawer, onNavigate }) => {
             <TouchableOpacity
               style={styles.dialogAction}
               onPress={() => {
-                Alert.alert(
+                showConfirm(
                   'Reset demo data?',
                   'This restores all default courses, assignments, and submissions.',
-                  [
-                    { text: 'Cancel', style: 'cancel' },
-                    {
-                      text: 'Reset',
-                      style: 'destructive',
-                      onPress: async () => {
-                        await resetDemoData();
-                        setAccountModalOpen(false);
-                      },
-                    },
-                  ]
+                  'Reset',
+                  async () => {
+                    await resetDemoData();
+                    setAccountModalOpen(false);
+                  },
+                  true
                 );
               }}
             >
