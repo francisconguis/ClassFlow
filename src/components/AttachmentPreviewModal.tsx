@@ -19,6 +19,7 @@ import { COLORS } from '../theme/classroomTheme';
 import { formatFileSize } from '../utils/dateUtils';
 import { showNotice } from '../utils/confirmAlert';
 import { getOfficeKind, isImageFile, isPdfFile } from '../utils/officePreview';
+import { PdfCanvasViewer } from './PdfCanvasViewer';
 
 interface Props {
   attachment: Attachment | null;
@@ -246,30 +247,12 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
               </TouchableOpacity>
             </View>
           </View>
-        ) : isPdf && effectiveWebUrl && Platform.OS === 'web' && !isMobileWeb ? (
-          <View style={styles.pdfWrapper}>
-            {/* @ts-ignore: iframe is valid in react-native-web */}
-            <iframe
-              src={effectiveWebUrl}
-              title={attachment.name}
-              style={{
-                width: '100%',
-                height: '100%',
-                border: 'none',
-                backgroundColor: '#525659',
-              }}
-            />
-            <View style={styles.pdfFooterBar}>
-              <TouchableOpacity style={styles.primaryBtnRow} onPress={handleDownload}>
-                <MaterialIcons name="download" size={18} color="#FFFFFF" />
-                <Text style={styles.primaryBtnText}>Download PDF</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.secondaryBtnRow} onPress={handleOpenExternal}>
-                <MaterialIcons name="open-in-new" size={18} color={COLORS.googleBlue} />
-                <Text style={styles.secondaryBtnText}>Open full screen</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
+        ) : isPdf && effectiveWebUrl && Platform.OS === 'web' ? (
+          <PdfCanvasViewer
+            url={effectiveWebUrl}
+            onDownload={handleDownload}
+            onOpenExternal={handleOpenExternal}
+          />
         ) : (
           <ScrollView contentContainerStyle={styles.body}>
             {isImage && fileSource ? (
