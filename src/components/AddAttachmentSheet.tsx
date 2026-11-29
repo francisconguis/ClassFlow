@@ -47,24 +47,40 @@ export const AddAttachmentSheet: React.FC<Props> = ({
     onClose();
   };
 
-  const readWebFile = async (
+  const readFileForPreview = async (
     uri: string,
     webFile?: File,
     mimeType?: string,
     name?: string
   ): Promise<{ persistentUri: string; docContent?: string }> => {
-    if (Platform.OS !== 'web') return { persistentUri: uri };
     try {
-      const blob = webFile ?? (await (await fetch(uri)).blob());
       const lowerName = (name || '').toLowerCase();
       const isText =
         (mimeType && mimeType.startsWith('text/')) ||
         /\.(txt|md|json|csv|js|ts|tsx|jsx|html|css|py|java|xml|sql)$/.test(lowerName);
+      const isOffice = /\.(docx|pptx|xlsx)$/.test(lowerName);
 
+      // On native iOS/Android, extract text/Office preview via fetch(uri).arrayBuffer()
+      if (Platform.OS !== 'web') {
+        if (isText || isOffice) {
+          const resp = await fetch(uri);
+          if (isText) {
+            const txt = await resp.text();
+            return { persistentUri: uri, docContent: txt.slice(0, 100000) };
+          }
+          const buf = await resp.arrayBuffer();
+          const docContent = await extractOfficePreviewText(buf, name || '');
+          return { persistentUri: uri, docContent };
+        }
+        return { persistentUri: uri };
+      }
+
+      // On Web (Desktop, iOS Safari PWA, Android Chrome PWA)
+      const blob = webFile ?? (await (await fetch(uri)).blob());
       let docContent: string | undefined;
       if (isText && blob.size < 512 * 1024) {
         docContent = await blob.text();
-      } else if (/\.(docx|pptx|xlsx)$/.test(lowerName) && blob.size <= 10 * 1024 * 1024) {
+      } else if (isOffice && blob.size <= 10 * 1024 * 1024) {
         docContent = await extractOfficePreviewText(blob, name || '');
       }
 
@@ -93,7 +109,7 @@ export const AddAttachmentSheet: React.FC<Props> = ({
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const file = result.assets[0];
-        const { persistentUri, docContent } = await readWebFile(
+        const { persistentUri, docContent } = await readFileForPreview(
           file.uri,
           (file as any).file,
           file.mimeType,
@@ -130,7 +146,7 @@ export const AddAttachmentSheet: React.FC<Props> = ({
         if (!res.canceled && res.assets[0]) {
           const asset = res.assets[0];
           const name = asset.fileName || `Photo_${new Date().toISOString().slice(0, 10)}.jpg`;
-          const { persistentUri } = await readWebFile(asset.uri, undefined, asset.mimeType, name);
+          const { persistentUri } = await readFileForPreview(asset.uri, undefined, asset.mimeType, name);
           onAddAttachment({
             id: `att-${Date.now()}`,
             type: 'image',
@@ -155,7 +171,7 @@ export const AddAttachmentSheet: React.FC<Props> = ({
         if (!res.canceled && res.assets[0]) {
           const asset = res.assets[0];
           const name = asset.fileName || `Image_${Date.now().toString().slice(-4)}.jpg`;
-          const { persistentUri } = await readWebFile(asset.uri, undefined, asset.mimeType, name);
+          const { persistentUri } = await readFileForPreview(asset.uri, undefined, asset.mimeType, name);
           onAddAttachment({
             id: `att-${Date.now()}`,
             type: 'image',

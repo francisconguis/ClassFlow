@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
   Linking,
@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
+import * as Sharing from 'expo-sharing';
 import { Attachment } from '../types/classroom';
 import { COLORS } from '../theme/classroomTheme';
 import { formatFileSize } from '../utils/dateUtils';
@@ -24,8 +25,15 @@ interface Props {
   onClose: () => void;
 }
 
+function detectMobileWeb(): boolean {
+  if (Platform.OS !== 'web' || typeof navigator === 'undefined') return false;
+  return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
+}
+
 export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose }) => {
   const fileSource = attachment?.url || attachment?.uri || '';
+  const [webBlobUrl, setWebBlobUrl] = useState<string | null>(null);
+  const isMobileWeb = useMemo(() => detectMobileWeb(), []);
 
   const isPdf = useMemo(() => {
     if (!attachment) return false;
@@ -47,26 +55,64 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
     return `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(attachment.url)}`;
   }, [officeKind, attachment]);
 
+  // Convert data: URLs to real Blob URLs on Web so PDFs & files open cleanly on Desktop, iOS Safari & Android Chrome
+  useEffect(() => {
+    let active = true;
+    let createdUrl: string | null = null;
+
+    if (Platform.OS === 'web' && fileSource && fileSource.startsWith('data:')) {
+      fetch(fileSource)
+        .then((r) => r.blob())
+        .then((blob) => {
+          if (!active) return;
+          createdUrl = URL.createObjectURL(blob);
+          setWebBlobUrl(createdUrl);
+        })
+        .catch(() => {
+          if (active) setWebBlobUrl(null);
+        });
+    } else {
+      setWebBlobUrl(null);
+    }
+
+    return () => {
+      active = false;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [fileSource]);
+
   if (!attachment) return null;
 
+  const effectiveWebUrl = webBlobUrl || fileSource;
   const canDownload = Boolean(fileSource || attachment.docContent);
 
-  const handleOpenExternal = () => {
+  const handleOpenExternal = async () => {
     if (!fileSource) return;
+
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      // For data: URLs, convert to a Blob URL so browsers allow opening in a new tab
-      if (fileSource.startsWith('data:')) {
-        fetch(fileSource)
-          .then((r) => r.blob())
-          .then((blob) => {
-            const blobUrl = URL.createObjectURL(blob);
-            window.open(blobUrl, '_blank', 'noopener,noreferrer');
-          })
-          .catch(() => window.open(fileSource, '_blank', 'noopener,noreferrer'));
+      window.open(effectiveWebUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    // Native iOS / Android: use native share/QuickLook sheet for local files, Linking for HTTPS URLs
+    if (/^https?:\/\//i.test(fileSource)) {
+      Linking.openURL(fileSource).catch(() => {});
+      return;
+    }
+
+    try {
+      const available = await Sharing.isAvailableAsync();
+      if (available) {
+        await Sharing.shareAsync(fileSource, {
+          mimeType: attachment.mimeType,
+          dialogTitle: attachment.name,
+        });
         return;
       }
-      window.open(fileSource, '_blank', 'noopener,noreferrer');
-      return;
+    } catch {
+      // fall through
     }
     Linking.openURL(fileSource).catch(() => {});
   };
@@ -74,15 +120,11 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
   const handleDownload = async () => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       try {
-        let href = fileSource;
+        let href = effectiveWebUrl;
         let shouldRevoke = false;
 
         if (!href && attachment.docContent) {
           const blob = new Blob([attachment.docContent], { type: 'text/plain;charset=utf-8' });
-          href = URL.createObjectURL(blob);
-          shouldRevoke = true;
-        } else if (href.startsWith('data:')) {
-          const blob = await (await fetch(href)).blob();
           href = URL.createObjectURL(blob);
           shouldRevoke = true;
         }
@@ -95,7 +137,7 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
         const link = document.createElement('a');
         link.href = href;
         link.download = attachment.name || 'download';
-        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -109,8 +151,22 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
       return;
     }
 
-    // Native iOS / Android: open URL or share sheet
+    // Native iOS / Android: expo-sharing lets users Save to Files / open in PDF or Office viewer
     if (fileSource) {
+      if (!/^https?:\/\//i.test(fileSource)) {
+        try {
+          const available = await Sharing.isAvailableAsync();
+          if (available) {
+            await Sharing.shareAsync(fileSource, {
+              mimeType: attachment.mimeType,
+              dialogTitle: `Save or open ${attachment.name}`,
+            });
+            return;
+          }
+        } catch {
+          // fallback below
+        }
+      }
       try {
         await Share.share({
           title: attachment.name,
@@ -131,7 +187,7 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={styles.container}>
-        {/* Google Classroom / Drive-style Preview Top Bar */}
+        {/* Top Bar */}
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose} style={styles.iconBtn}>
             <MaterialIcons name="arrow-back" size={24} color={COLORS.textPrimary} />
@@ -160,15 +216,15 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
             <TouchableOpacity
               onPress={handleOpenExternal}
               style={styles.iconBtn}
-              accessibilityLabel="Open in new tab"
+              accessibilityLabel="Open externally"
             >
               <MaterialIcons name="open-in-new" size={21} color={COLORS.googleBlue} />
             </TouchableOpacity>
           )}
         </View>
 
-        {/* Body */}
-        {officeEmbedUrl && Platform.OS === 'web' ? (
+        {/* Desktop Web: Embedded Office Online or PDF iframe */}
+        {officeEmbedUrl && Platform.OS === 'web' && !isMobileWeb ? (
           <View style={styles.pdfWrapper}>
             {/* @ts-ignore: iframe is valid in react-native-web */}
             <iframe
@@ -184,15 +240,17 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
             <View style={styles.pdfFooterBar}>
               <TouchableOpacity style={styles.primaryBtnRow} onPress={handleDownload}>
                 <MaterialIcons name="download" size={18} color="#FFFFFF" />
-                <Text style={styles.primaryBtnText}>Download {attachment.name.split('.').pop()?.toUpperCase()}</Text>
+                <Text style={styles.primaryBtnText}>
+                  Download {attachment.name.split('.').pop()?.toUpperCase()}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
-        ) : isPdf && fileSource && Platform.OS === 'web' ? (
+        ) : isPdf && effectiveWebUrl && Platform.OS === 'web' && !isMobileWeb ? (
           <View style={styles.pdfWrapper}>
             {/* @ts-ignore: iframe is valid in react-native-web */}
             <iframe
-              src={fileSource}
+              src={effectiveWebUrl}
               title={attachment.name}
               style={{
                 width: '100%',
@@ -284,16 +342,18 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
                   {attachment.sizeBytes ? ` • ${formatFileSize(attachment.sizeBytes)}` : ''}
                 </Text>
                 <View style={styles.actionRowCenter}>
-                  <TouchableOpacity style={styles.primaryBtnRow} onPress={handleDownload}>
-                    <MaterialIcons name="download" size={18} color="#FFFFFF" />
-                    <Text style={styles.primaryBtnText}>Download file</Text>
-                  </TouchableOpacity>
                   {!!fileSource && (
-                    <TouchableOpacity style={styles.secondaryBtnRow} onPress={handleOpenExternal}>
-                      <MaterialIcons name="open-in-new" size={18} color={COLORS.googleBlue} />
-                      <Text style={styles.secondaryBtnText}>Open</Text>
+                    <TouchableOpacity style={styles.primaryBtnRow} onPress={handleOpenExternal}>
+                      <MaterialIcons name="visibility" size={18} color="#FFFFFF" />
+                      <Text style={styles.primaryBtnText}>
+                        {isPdf ? 'Open PDF Viewer' : 'Open File'}
+                      </Text>
                     </TouchableOpacity>
                   )}
+                  <TouchableOpacity style={styles.secondaryBtnRow} onPress={handleDownload}>
+                    <MaterialIcons name="download" size={18} color={COLORS.googleBlue} />
+                    <Text style={styles.secondaryBtnText}>Download</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
             )}

@@ -55,13 +55,13 @@ function decodeXmlEntities(str: string): string {
  * Extracts readable preview text from .docx, .pptx, or .xlsx files entirely client-side.
  */
 export async function extractOfficePreviewText(
-  blob: Blob,
+  input: Blob | ArrayBuffer | Uint8Array,
   filename: string
 ): Promise<string | undefined> {
   const lower = filename.toLowerCase();
   try {
     if (lower.endsWith('.docx')) {
-      const zip = await JSZip.loadAsync(blob);
+      const zip = await JSZip.loadAsync(input);
       const docXml = await zip.file('word/document.xml')?.async('string');
       if (!docXml) return undefined;
       // Split by paragraphs (<w:p ...>) and extract all <w:t> text runs
@@ -76,7 +76,7 @@ export async function extractOfficePreviewText(
     }
 
     if (lower.endsWith('.pptx')) {
-      const zip = await JSZip.loadAsync(blob);
+      const zip = await JSZip.loadAsync(input);
       const slideNames = Object.keys(zip.files)
         .filter((k) => /^ppt\/slides\/slide\d+\.xml$/i.test(k))
         .sort((a, b) => {
@@ -100,7 +100,7 @@ export async function extractOfficePreviewText(
     }
 
     if (lower.endsWith('.xlsx')) {
-      const zip = await JSZip.loadAsync(blob);
+      const zip = await JSZip.loadAsync(input);
       const sharedXml = await zip.file('xl/sharedStrings.xml')?.async('string');
       if (!sharedXml) return undefined;
       const matches = [...sharedXml.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)];
