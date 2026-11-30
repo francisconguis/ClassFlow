@@ -160,25 +160,42 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment: rawAttachm
   };
 
   const handleDownload = async () => {
+    // If file bytes aren't hydrated yet, try fetching from Firestore shared_files right now
+    let activeAtt = attachment;
+    let activeSource = effectiveWebUrl;
+    if (!activeSource && activeAtt.type !== 'link') {
+      const fetched = await fetchSharedAttachmentFromFirestore(activeAtt);
+      if (fetched.uri || fetched.url || fetched.docContent) {
+        activeAtt = fetched;
+        setHydratedAttachment(fetched);
+        activeSource = fetched.url || fetched.uri || '';
+      }
+    }
+
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       try {
-        let href = effectiveWebUrl;
+        let href = activeSource;
         let shouldRevoke = false;
 
-        if (!href && attachment.docContent) {
-          const blob = new Blob([attachment.docContent], { type: 'text/plain;charset=utf-8' });
+        if (href && href.startsWith('data:')) {
+          const blob = await (await fetch(href)).blob();
+          href = URL.createObjectURL(blob);
+          shouldRevoke = true;
+        } else if (!href && activeAtt.docContent) {
+          const blob = new Blob([activeAtt.docContent], { type: 'text/plain;charset=utf-8' });
+          href = URL.createObjectURL(blob);
+          shouldRevoke = true;
+        } else if (!href) {
+          // Fallback for pre-seeded demo attachments that have no binary file bytes
+          const fallbackText = `${activeAtt.name}\n\nNote: This file was uploaded before cloud file sync was enabled or is a sample demo file. Re-upload it to enable full binary download.`;
+          const blob = new Blob([fallbackText], { type: 'text/plain;charset=utf-8' });
           href = URL.createObjectURL(blob);
           shouldRevoke = true;
         }
 
-        if (!href) {
-          showNotice('Unavailable', 'This file has no downloadable content.');
-          return;
-        }
-
         const link = document.createElement('a');
         link.href = href;
-        link.download = attachment.name || 'download';
+        link.download = activeAtt.name || 'download';
         link.rel = 'noopener noreferrer';
         document.body.appendChild(link);
         link.click();
@@ -194,14 +211,14 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment: rawAttachm
     }
 
     // Native iOS / Android: expo-sharing lets users Save to Files / open in PDF or Office viewer
-    if (fileSource) {
-      if (!/^https?:\/\//i.test(fileSource)) {
+    if (activeSource) {
+      if (!/^https?:\/\//i.test(activeSource)) {
         try {
           const available = await Sharing.isAvailableAsync();
           if (available) {
-            await Sharing.shareAsync(fileSource, {
-              mimeType: attachment.mimeType,
-              dialogTitle: `Save or open ${attachment.name}`,
+            await Sharing.shareAsync(activeSource, {
+              mimeType: activeAtt.mimeType,
+              dialogTitle: `Save or open ${activeAtt.name}`,
             });
             return;
           }
@@ -211,17 +228,17 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment: rawAttachm
       }
       try {
         await Share.share({
-          title: attachment.name,
-          url: fileSource,
-          message: attachment.url ? `${attachment.name}\n${attachment.url}` : attachment.name,
+          title: activeAtt.name,
+          url: activeSource,
+          message: activeAtt.url ? `${activeAtt.name}\n${activeAtt.url}` : activeAtt.name,
         });
       } catch {
-        Linking.openURL(fileSource).catch(() => {});
+        Linking.openURL(activeSource).catch(() => {});
       }
-    } else if (attachment.docContent) {
+    } else if (activeAtt.docContent) {
       await Share.share({
-        title: attachment.name,
-        message: `${attachment.name}\n\n${attachment.docContent}`,
+        title: activeAtt.name,
+        message: `${activeAtt.name}\n\n${activeAtt.docContent}`,
       });
     }
   };

@@ -87,8 +87,8 @@ export const AddAttachmentSheet: React.FC<Props> = ({
         previewData = await extractOfficePreviewData(blob, name || '');
       }
 
-      // Convert files up to 5MB to persistent data URL so viewing & downloading still work after refresh
-      if (blob.size <= 5 * 1024 * 1024) {
+      // Convert files up to 9MB to persistent data URL so viewing & downloading work across accounts
+      if (blob.size <= 9 * 1024 * 1024) {
         const dataUrl = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onloadend = () => resolve(String(reader.result || uri));

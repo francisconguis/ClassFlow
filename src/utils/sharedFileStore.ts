@@ -18,7 +18,27 @@ export async function uploadSharedAttachmentToFirestore(att: Attachment): Promis
   if (!hasPayload) return;
 
   try {
-    const uriStr = att.uri && att.uri.startsWith('data:') ? att.uri : '';
+    let uriStr = att.uri || '';
+    // If URI is a blob: or file:// URI (e.g. native iOS/Android or large web file), convert to data: URL
+    if (uriStr && !uriStr.startsWith('data:') && !/^https?:\/\//i.test(uriStr)) {
+      try {
+        const blob = await (await fetch(uriStr)).blob();
+        if (blob.size <= 9 * 1024 * 1024) {
+          uriStr = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(String(reader.result || ''));
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+          });
+        } else {
+          uriStr = '';
+        }
+      } catch {
+        uriStr = '';
+      }
+    } else if (uriStr && !uriStr.startsWith('data:')) {
+      uriStr = '';
+    }
     const previewDataJson = att.previewData ? JSON.stringify(att.previewData) : '';
     const docContentStr = att.docContent || '';
 
