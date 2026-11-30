@@ -36,6 +36,7 @@ export const AddAttachmentSheet: React.FC<Props> = ({
 }) => {
   const [mode, setMode] = useState<SheetMode>('menu');
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [linkUrl, setLinkUrl] = useState('');
   const [linkTitle, setLinkTitle] = useState('');
   const [docTitle, setDocTitle] = useState('');
@@ -43,6 +44,7 @@ export const AddAttachmentSheet: React.FC<Props> = ({
 
   const resetAndClose = () => {
     setMode('menu');
+    setUploadError(null);
     setLinkUrl('');
     setLinkTitle('');
     setDocTitle('');
@@ -114,28 +116,34 @@ export const AddAttachmentSheet: React.FC<Props> = ({
         multiple: false,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
+        setUploadError(null);
         setUploading(true);
         const file = result.assets[0];
         const filename = file.name || 'Uploaded File';
-        const [{ persistentUri, docContent, previewData }, cloudUrl] = await Promise.all([
-          readFileForPreview(file.uri, (file as any).file, file.mimeType, filename),
+        const webFile = (file as any).file as File | undefined;
+        const [{ persistentUri, docContent, previewData }, cloudRes] = await Promise.all([
+          readFileForPreview(file.uri, webFile, file.mimeType, filename),
           isCloudinaryConfigured
-            ? uploadToCloudinary(file.uri, filename, file.mimeType)
-            : Promise.resolve(null),
+            ? uploadToCloudinary(file.uri, filename, file.mimeType, webFile)
+            : Promise.resolve({ url: null as string | null, error: undefined as string | undefined }),
         ]);
+        setUploading(false);
+        if (isCloudinaryConfigured && !cloudRes.url && cloudRes.error) {
+          setUploadError(cloudRes.error);
+          return;
+        }
         onAddAttachment({
           id: `att-${Date.now()}`,
           type: isImageFile(filename, file.mimeType) ? 'image' : 'file',
           name: filename,
           uri: persistentUri,
-          url: cloudUrl || undefined,
+          url: cloudRes.url || undefined,
           mimeType: file.mimeType,
           sizeBytes: file.size,
           docContent,
           previewData,
           addedAt: new Date().toISOString(),
         });
-        setUploading(false);
         resetAndClose();
       }
     } catch {
@@ -156,26 +164,31 @@ export const AddAttachmentSheet: React.FC<Props> = ({
           quality: 0.85,
         });
         if (!res.canceled && res.assets[0]) {
+          setUploadError(null);
           setUploading(true);
           const asset = res.assets[0];
           const name = asset.fileName || `Photo_${new Date().toISOString().slice(0, 10)}.jpg`;
-          const [{ persistentUri }, cloudUrl] = await Promise.all([
+          const [{ persistentUri }, cloudRes] = await Promise.all([
             readFileForPreview(asset.uri, undefined, asset.mimeType, name),
             isCloudinaryConfigured
               ? uploadToCloudinary(asset.uri, name, asset.mimeType || 'image/jpeg')
-              : Promise.resolve(null),
+              : Promise.resolve({ url: null as string | null, error: undefined as string | undefined }),
           ]);
+          setUploading(false);
+          if (isCloudinaryConfigured && !cloudRes.url && cloudRes.error) {
+            setUploadError(cloudRes.error);
+            return;
+          }
           onAddAttachment({
             id: `att-${Date.now()}`,
             type: 'image',
             name,
             uri: persistentUri,
-            url: cloudUrl || undefined,
+            url: cloudRes.url || undefined,
             mimeType: asset.mimeType || 'image/jpeg',
             sizeBytes: asset.fileSize,
             addedAt: new Date().toISOString(),
           });
-          setUploading(false);
           resetAndClose();
         }
       } else {
@@ -189,26 +202,31 @@ export const AddAttachmentSheet: React.FC<Props> = ({
           quality: 0.85,
         });
         if (!res.canceled && res.assets[0]) {
+          setUploadError(null);
           setUploading(true);
           const asset = res.assets[0];
           const name = asset.fileName || `Image_${Date.now().toString().slice(-4)}.jpg`;
-          const [{ persistentUri }, cloudUrl] = await Promise.all([
+          const [{ persistentUri }, cloudRes] = await Promise.all([
             readFileForPreview(asset.uri, undefined, asset.mimeType, name),
             isCloudinaryConfigured
               ? uploadToCloudinary(asset.uri, name, asset.mimeType || 'image/jpeg')
-              : Promise.resolve(null),
+              : Promise.resolve({ url: null as string | null, error: undefined as string | undefined }),
           ]);
+          setUploading(false);
+          if (isCloudinaryConfigured && !cloudRes.url && cloudRes.error) {
+            setUploadError(cloudRes.error);
+            return;
+          }
           onAddAttachment({
             id: `att-${Date.now()}`,
             type: 'image',
             name,
             uri: persistentUri,
-            url: cloudUrl || undefined,
+            url: cloudRes.url || undefined,
             mimeType: asset.mimeType || 'image/jpeg',
             sizeBytes: asset.fileSize,
             addedAt: new Date().toISOString(),
           });
-          setUploading(false);
           resetAndClose();
         }
       }
@@ -267,6 +285,12 @@ export const AddAttachmentSheet: React.FC<Props> = ({
           ) : mode === 'menu' && (
             <>
               <Text style={styles.sheetTitle}>{title}</Text>
+              {!!uploadError && (
+                <View style={styles.uploadErrorBox}>
+                  <MaterialIcons name="error-outline" size={18} color={COLORS.googleRed} />
+                  <Text style={styles.uploadErrorText}>{uploadError}</Text>
+                </View>
+              )}
               <View style={styles.grid}>
                 <SheetOption
                   icon="file-upload"
@@ -442,6 +466,21 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '500',
     color: COLORS.textSecondary,
+  },
+  uploadErrorBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: COLORS.googleRedLight,
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 16,
+  },
+  uploadErrorText: {
+    flex: 1,
+    fontSize: 13,
+    color: COLORS.googleRed,
+    lineHeight: 18,
   },
   grid: {
     flexDirection: 'row',

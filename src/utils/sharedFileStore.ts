@@ -27,8 +27,8 @@ export async function uploadSharedAttachmentToFirestore(
     // 1. Prefer Cloudinary for fast binary uploads & direct HTTPS URLs (no Firestore chunk bloat)
     if (!cloudUrl && isCloudinaryConfigured && att.uri) {
       const uploaded = await uploadToCloudinary(att.uri, att.name, att.mimeType);
-      if (uploaded) {
-        cloudUrl = uploaded;
+      if (uploaded.url) {
+        cloudUrl = uploaded.url;
       }
     }
 
