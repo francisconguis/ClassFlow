@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,6 +16,15 @@ import { extractOfficePreviewData } from '../utils/officePreview';
 interface Props {
   attachment: Attachment;
   onDownload: () => void;
+}
+
+function isDarkHex(hex?: string): boolean {
+  if (!hex || !hex.startsWith('#') || hex.length !== 7) return false;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+  return luminance < 130;
 }
 
 function columnLetter(idx: number): string {
@@ -138,54 +148,101 @@ export const OfficePreviewViewer: React.FC<Props> = ({ attachment, onDownload })
 
         {slideViewMode === 'deck' ? (
           <ScrollView contentContainerStyle={styles.slidesScroll}>
-            {slides.map((slide) => (
-              <TouchableOpacity
-                key={slide.index}
-                activeOpacity={0.92}
-                onPress={() => {
-                  setActiveSlideIdx(slide.index - 1);
-                  setSlideViewMode('single');
-                }}
-                style={styles.slideCard}
-              >
-                <View style={styles.slideAccentBar} />
-                <View style={styles.slideBody}>
-                  <Text style={styles.slideNumberBadge}>Slide {slide.index}</Text>
-                  <Text style={styles.slideTitle}>{slide.title}</Text>
-                  {slide.bullets.length > 0 ? (
-                    <View style={styles.bulletList}>
-                      {slide.bullets.map((b, idx) => (
-                        <View key={idx} style={styles.bulletRow}>
-                          <Text style={styles.bulletDot}>•</Text>
-                          <Text style={styles.bulletText}>{b}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  ) : (
-                    <Text style={styles.slideEmptyHint}>Title / visual slide</Text>
-                  )}
-                </View>
-              </TouchableOpacity>
-            ))}
+            {slides.map((slide) => {
+              const darkBg = isDarkHex(slide.bgColor);
+              const textColor = darkBg ? '#FFFFFF' : COLORS.textPrimary;
+              return (
+                <TouchableOpacity
+                  key={slide.index}
+                  activeOpacity={0.92}
+                  onPress={() => {
+                    setActiveSlideIdx(slide.index - 1);
+                    setSlideViewMode('single');
+                  }}
+                  style={[
+                    styles.slideCard,
+                    slide.bgColor ? { backgroundColor: slide.bgColor } : null,
+                  ]}
+                >
+                  <View style={styles.slideAccentBar} />
+                  <View style={styles.slideBody}>
+                    <Text style={styles.slideNumberBadge}>Slide {slide.index}</Text>
+                    <Text style={[styles.slideTitle, { color: textColor }]}>{slide.title}</Text>
+                    {slide.images && slide.images.length > 0 && (
+                      <View style={styles.slideImgRow}>
+                        {slide.images.map((imgUri, imgIdx) => (
+                          <Image
+                            key={imgIdx}
+                            source={{ uri: imgUri }}
+                            style={styles.slideImage}
+                            resizeMode="contain"
+                          />
+                        ))}
+                      </View>
+                    )}
+                    {slide.bullets.length > 0 ? (
+                      <View style={styles.bulletList}>
+                        {slide.bullets.map((b, idx) => (
+                          <View key={idx} style={styles.bulletRow}>
+                            <Text style={styles.bulletDot}>•</Text>
+                            <Text style={[styles.bulletText, { color: textColor }]}>{b}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    ) : !slide.images?.length ? (
+                      <Text style={styles.slideEmptyHint}>Title / visual slide</Text>
+                    ) : null}
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
           </ScrollView>
         ) : (
           <View style={{ flex: 1 }}>
             <ScrollView contentContainerStyle={styles.singleSlideScroll}>
-              <View style={[styles.slideCard, styles.singleSlideCard]}>
-                <View style={styles.slideAccentBar} />
-                <View style={styles.slideBody}>
-                  <Text style={styles.slideNumberBadge}>
-                    Slide {currentSlide.index} of {slides.length}
-                  </Text>
-                  <Text style={[styles.slideTitle, { fontSize: 22 }]}>{currentSlide.title}</Text>
-                  {currentSlide.bullets.map((b, idx) => (
-                    <View key={idx} style={styles.bulletRow}>
-                      <Text style={styles.bulletDot}>•</Text>
-                      <Text style={[styles.bulletText, { fontSize: 15 }]}>{b}</Text>
+              {(() => {
+                const darkBg = isDarkHex(currentSlide.bgColor);
+                const textColor = darkBg ? '#FFFFFF' : COLORS.textPrimary;
+                return (
+                  <View
+                    style={[
+                      styles.slideCard,
+                      styles.singleSlideCard,
+                      currentSlide.bgColor ? { backgroundColor: currentSlide.bgColor } : null,
+                    ]}
+                  >
+                    <View style={styles.slideAccentBar} />
+                    <View style={styles.slideBody}>
+                      <Text style={styles.slideNumberBadge}>
+                        Slide {currentSlide.index} of {slides.length}
+                      </Text>
+                      <Text style={[styles.slideTitle, { fontSize: 22, color: textColor }]}>
+                        {currentSlide.title}
+                      </Text>
+                      {currentSlide.images && currentSlide.images.length > 0 && (
+                        <View style={styles.slideImgRow}>
+                          {currentSlide.images.map((imgUri, imgIdx) => (
+                            <Image
+                              key={imgIdx}
+                              source={{ uri: imgUri }}
+                              style={[styles.slideImage, { height: 200 }]}
+                              resizeMode="contain"
+                            />
+                          ))}
+                        </View>
+                      )}
+                      {currentSlide.bullets.map((b, idx) => (
+                        <View key={idx} style={styles.bulletRow}>
+                          <Text style={styles.bulletDot}>•</Text>
+                          <Text style={[styles.bulletText, { fontSize: 15, color: textColor }]}>
+                            {b}
+                          </Text>
+                        </View>
+                      ))}
                     </View>
-                  ))}
-                </View>
-              </View>
+                  </View>
+                );
+              })()}
             </ScrollView>
 
             <View style={styles.slideNavBar}>
@@ -445,6 +502,16 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     marginBottom: 10,
     lineHeight: 24,
+  },
+  slideImgRow: {
+    marginBottom: 12,
+    gap: 8,
+  },
+  slideImage: {
+    width: '100%',
+    height: 160,
+    borderRadius: 6,
+    backgroundColor: 'rgba(0,0,0,0.04)',
   },
   bulletList: {
     gap: 6,

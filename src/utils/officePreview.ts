@@ -105,7 +105,7 @@ export async function extractOfficePreviewData(
       return undefined;
     }
 
-    // 2. PowerPoint (.pptx) -> Slide cards
+    // 2. PowerPoint (.pptx) -> Visual 16:9 Slide cards with background color & embedded images
     if (lower.endsWith('.pptx')) {
       const zip = await JSZip.loadAsync(input);
       const slideNames = Object.keys(zip.files)
@@ -118,8 +118,41 @@ export async function extractOfficePreviewData(
 
       const slides: SlidePreviewItem[] = [];
       for (let i = 0; i < slideNames.length; i++) {
-        const xml = await zip.file(slideNames[i])?.async('string');
+        const slidePath = slideNames[i];
+        const xml = await zip.file(slidePath)?.async('string');
         if (!xml) continue;
+
+        // Extract slide background color if explicitly defined
+        const bgMatch = xml.match(/<p:bg>[\s\S]*?<a:srgbClr\s+val="([0-9A-Fa-f]{6})"/i);
+        const bgColor = bgMatch ? `#${bgMatch[1]}` : undefined;
+
+        // Extract embedded images referenced by this slide's .rels file (up to 3 per slide)
+        const images: string[] = [];
+        const slideFile = slidePath.split('/').pop();
+        const relsPath = `ppt/slides/_rels/${slideFile}.rels`;
+        const relsXml = await zip.file(relsPath)?.async('string');
+        if (relsXml) {
+          const imgTargets = [
+            ...relsXml.matchAll(/Target="\.\.\/media\/([^"]+\.(?:png|jpe?g|gif|webp))"/gi),
+          ]
+            .map((m) => m[1])
+            .slice(0, 3);
+
+          for (const mediaName of imgTargets) {
+            const mediaEntry = zip.file(`ppt/media/${mediaName}`);
+            if (!mediaEntry) continue;
+            try {
+              const base64 = await mediaEntry.async('base64');
+              // Skip huge individual images (>1.2MB base64) to keep mobile smooth
+              if (base64.length > 1_600_000) continue;
+              const ext = mediaName.split('.').pop()?.toLowerCase() || 'png';
+              const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`;
+              images.push(`data:${mime};base64,${base64}`);
+            } catch {
+              // ignore unreadable image
+            }
+          }
+        }
 
         // Extract paragraphs (<a:p>) so bullet lines stay cleanly separated
         const pBlocks = xml.split(/<a:p[\s>]/);
@@ -132,7 +165,13 @@ export async function extractOfficePreviewData(
 
         const title = lines[0] || `Slide ${i + 1}`;
         const bullets = lines.slice(1);
-        slides.push({ index: i + 1, title, bullets });
+        slides.push({
+          index: i + 1,
+          title,
+          bullets,
+          bgColor,
+          images: images.length > 0 ? images : undefined,
+        });
       }
 
       if (slides.length > 0) {

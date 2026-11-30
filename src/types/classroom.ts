@@ -14,6 +14,8 @@ export interface SlidePreviewItem {
   index: number;
   title: string;
   bullets: string[];
+  bgColor?: string;
+  images?: string[];
 }
 
 export interface SheetPreviewItem {

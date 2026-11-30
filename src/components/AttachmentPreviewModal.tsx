@@ -225,9 +225,24 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
           )}
         </View>
 
-        {/* Universal Cross-Platform Viewers (identical on iOS, Android & Desktop) */}
-        {(attachment.previewData ||
-          (officeKind && /\.(docx|pptx|xlsx|xls|csv)$/i.test(attachment.name))) ? (
+        {/* Full Microsoft PowerPoint / Office Online Viewer when hosted on HTTPS (Firebase Storage) */}
+        {officeEmbedUrl && Platform.OS === 'web' ? (
+          <View style={styles.pdfWrapper}>
+            {/* @ts-ignore: iframe is valid in react-native-web */}
+            <iframe
+              src={officeEmbedUrl}
+              title={attachment.name}
+              style={{
+                width: '100%',
+                height: '100%',
+                border: 'none',
+                backgroundColor: '#2B2B2B',
+              }}
+              allowFullScreen
+            />
+          </View>
+        ) : attachment.previewData ||
+          (officeKind && /\.(docx|pptx|xlsx|xls|csv)$/i.test(attachment.name)) ? (
           <OfficePreviewViewer attachment={attachment} onDownload={handleDownload} />
         ) : isPdf && effectiveWebUrl && Platform.OS === 'web' ? (
           <PdfCanvasViewer
