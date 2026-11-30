@@ -19,6 +19,7 @@ import { useClassroom } from '../context/ClassroomContext';
 import { daysFromNowISO } from '../utils/dateUtils';
 import { AttachmentChip } from './AttachmentChip';
 import { AddAttachmentSheet } from './AddAttachmentSheet';
+import { AttachmentPreviewModal } from './AttachmentPreviewModal';
 
 interface Props {
   visible: boolean;
@@ -58,6 +59,7 @@ export const CreateClassworkModal: React.FC<Props> = ({
   );
   const [attachments, setAttachments] = useState<Attachment[]>(editingItem?.attachments ?? []);
   const [attachSheetOpen, setAttachSheetOpen] = useState(false);
+  const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -281,6 +283,7 @@ export const CreateClassworkModal: React.FC<Props> = ({
                   <AttachmentChip
                     key={att.id}
                     attachment={att}
+                    onPress={() => setPreviewAttachment(att)}
                     onRemove={() =>
                       setAttachments((prev) => prev.filter((a) => a.id !== att.id))
                     }
@@ -304,6 +307,11 @@ export const CreateClassworkModal: React.FC<Props> = ({
           title="Attach to post"
           onClose={() => setAttachSheetOpen(false)}
           onAddAttachment={(att) => setAttachments((prev) => [...prev, att])}
+        />
+
+        <AttachmentPreviewModal
+          attachment={previewAttachment}
+          onClose={() => setPreviewAttachment(null)}
         />
       </SafeAreaView>
     </Modal>

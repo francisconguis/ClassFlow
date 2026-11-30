@@ -64,6 +64,7 @@ export const CourseScreen: React.FC<Props> = ({
   const course = courses.find((c) => c.id === courseId);
   const [activeTab, setActiveTab] = useState<CourseTab>(initialTab);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [codeCopied, setCodeCopied] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
 
   // Announcement composer state
@@ -161,8 +162,13 @@ export const CourseScreen: React.FC<Props> = ({
   };
 
   const handleCopyCode = async () => {
-    await Clipboard.setStringAsync(course.code);
-    showNotice('Class code copied', `Code "${course.code}" copied to clipboard.`);
+    try {
+      await Clipboard.setStringAsync(course.code);
+    } catch {
+      // ignore clipboard errors on restricted browsers
+    }
+    setCodeCopied(true);
+    setTimeout(() => setCodeCopied(false), 2200);
   };
 
   const renderClassworkIcon = (type: ClassworkType): keyof typeof MaterialIcons.glyphMap => {
@@ -576,8 +582,19 @@ export const CourseScreen: React.FC<Props> = ({
                 <Text style={[styles.codeValue, { color: theme.primary }]}>{course.code}</Text>
               </View>
               <TouchableOpacity onPress={handleCopyCode} style={styles.copyBtn}>
-                <MaterialIcons name="content-copy" size={20} color={theme.primary} />
-                <Text style={[styles.copyBtnText, { color: theme.primary }]}>Copy</Text>
+                <MaterialIcons
+                  name={codeCopied ? 'check' : 'content-copy'}
+                  size={20}
+                  color={codeCopied ? COLORS.googleGreen : theme.primary}
+                />
+                <Text
+                  style={[
+                    styles.copyBtnText,
+                    { color: codeCopied ? COLORS.googleGreen : theme.primary },
+                  ]}
+                >
+                  {codeCopied ? 'Copied!' : 'Copy'}
+                </Text>
               </TouchableOpacity>
             </View>
             <TouchableOpacity onPress={() => setInfoOpen(false)} style={styles.closeInfoBtn}>
@@ -635,6 +652,7 @@ export const CourseScreen: React.FC<Props> = ({
               <AttachmentChip
                 key={att.id}
                 attachment={att}
+                onPress={() => setPreviewAttachment(att)}
                 onRemove={() =>
                   setComposerAttachments((prev) => prev.filter((a) => a.id !== att.id))
                 }

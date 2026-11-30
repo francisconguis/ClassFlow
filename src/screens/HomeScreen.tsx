@@ -46,6 +46,14 @@ export const HomeScreen: React.FC<Props> = ({ onOpenDrawer, onNavigate }) => {
   const [joinOpen, setJoinOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [menuCourse, setMenuCourse] = useState<Course | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 2400);
+  };
 
   const activeCourses = useMemo(() => courses.filter((c) => !c.archived), [courses]);
 
@@ -77,9 +85,13 @@ export const HomeScreen: React.FC<Props> = ({ onOpenDrawer, onNavigate }) => {
   };
 
   const handleCopyCode = async (course: Course) => {
-    await Clipboard.setStringAsync(course.code);
+    try {
+      await Clipboard.setStringAsync(course.code);
+    } catch {
+      // ignore
+    }
     setMenuCourse(null);
-    showNotice('Copied', `Class code "${course.code}" copied to clipboard.`);
+    showToast(`Class code "${course.code}" copied`);
   };
 
   const handleUnenroll = (course: Course) => {
@@ -232,6 +244,12 @@ export const HomeScreen: React.FC<Props> = ({ onOpenDrawer, onNavigate }) => {
       >
         <MaterialIcons name="add" size={28} color={COLORS.googleBlue} />
       </TouchableOpacity>
+
+      {!!toastMessage && (
+        <View style={styles.toastBar} pointerEvents="none">
+          <Text style={styles.toastText}>{toastMessage}</Text>
+        </View>
+      )}
 
       {/* Modals */}
       <CreateOrJoinActionSheet
@@ -662,5 +680,22 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: COLORS.textPrimary,
     marginLeft: 14,
+  },
+  toastBar: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    bottom: 92,
+    backgroundColor: '#323232',
+    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    alignItems: 'center',
+    elevation: 10,
+  },
+  toastText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '500',
   },
 });
