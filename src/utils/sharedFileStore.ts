@@ -2,6 +2,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../config/firebase';
 import { Attachment, OfficePreviewData } from '../types/classroom';
 import { isCloudinaryConfigured, uploadToCloudinary } from './cloudinaryUpload';
+import { isSupabaseStorageConfigured, uploadToSupabaseStorage } from './supabaseStorage';
 
 const CHUNK_SIZE = 620_000; // ~620KB chars per Firestore doc (safely under 1MB limit)
 const MAX_TOTAL_CHARS = 12_000_000; // ~9MB file cap for free Firestore Spark storage
@@ -24,7 +25,13 @@ export async function uploadSharedAttachmentToFirestore(
   try {
     let cloudUrl = att.url && /^https?:\/\//i.test(att.url) ? att.url : '';
 
-    // 1. Prefer Cloudinary for fast binary uploads & direct HTTPS URLs (no Firestore chunk bloat)
+    // 1. Prefer Supabase Storage (up to 50MB/file), then Cloudinary (up to 10MB/file)
+    if (!cloudUrl && isSupabaseStorageConfigured && att.uri) {
+      const uploaded = await uploadToSupabaseStorage(att.uri, att.name, att.mimeType);
+      if (uploaded.url) {
+        cloudUrl = uploaded.url;
+      }
+    }
     if (!cloudUrl && isCloudinaryConfigured && att.uri) {
       const uploaded = await uploadToCloudinary(att.uri, att.name, att.mimeType);
       if (uploaded.url) {

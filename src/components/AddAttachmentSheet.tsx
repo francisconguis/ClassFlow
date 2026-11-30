@@ -18,6 +18,7 @@ import { Attachment, OfficePreviewData } from '../types/classroom';
 import { COLORS } from '../theme/classroomTheme';
 import { extractOfficePreviewData, isImageFile } from '../utils/officePreview';
 import { isCloudinaryConfigured, uploadToCloudinary } from '../utils/cloudinaryUpload';
+import { isSupabaseStorageConfigured, uploadToSupabaseStorage } from '../utils/supabaseStorage';
 
 interface Props {
   visible: boolean;
@@ -108,6 +109,23 @@ export const AddAttachmentSheet: React.FC<Props> = ({
     }
   };
 
+  const uploadFileToCloud = async (
+    uri: string,
+    filename: string,
+    mimeType?: string,
+    webFile?: File
+  ): Promise<{ url: string | null; error?: string; configured: boolean }> => {
+    if (isSupabaseStorageConfigured) {
+      const res = await uploadToSupabaseStorage(uri, filename, mimeType, webFile);
+      return { ...res, configured: true };
+    }
+    if (isCloudinaryConfigured) {
+      const res = await uploadToCloudinary(uri, filename, mimeType, webFile);
+      return { ...res, configured: true };
+    }
+    return { url: null, configured: false };
+  };
+
   const handlePickDocument = async () => {
     try {
       const result = await DocumentPicker.getDocumentAsync({
@@ -123,12 +141,10 @@ export const AddAttachmentSheet: React.FC<Props> = ({
         const webFile = (file as any).file as File | undefined;
         const [{ persistentUri, docContent, previewData }, cloudRes] = await Promise.all([
           readFileForPreview(file.uri, webFile, file.mimeType, filename),
-          isCloudinaryConfigured
-            ? uploadToCloudinary(file.uri, filename, file.mimeType, webFile)
-            : Promise.resolve({ url: null as string | null, error: undefined as string | undefined }),
+          uploadFileToCloud(file.uri, filename, file.mimeType, webFile),
         ]);
         setUploading(false);
-        if (isCloudinaryConfigured && !cloudRes.url && cloudRes.error) {
+        if (cloudRes.configured && !cloudRes.url && cloudRes.error) {
           setUploadError(cloudRes.error);
           return;
         }
@@ -170,12 +186,10 @@ export const AddAttachmentSheet: React.FC<Props> = ({
           const name = asset.fileName || `Photo_${new Date().toISOString().slice(0, 10)}.jpg`;
           const [{ persistentUri }, cloudRes] = await Promise.all([
             readFileForPreview(asset.uri, undefined, asset.mimeType, name),
-            isCloudinaryConfigured
-              ? uploadToCloudinary(asset.uri, name, asset.mimeType || 'image/jpeg')
-              : Promise.resolve({ url: null as string | null, error: undefined as string | undefined }),
+            uploadFileToCloud(asset.uri, name, asset.mimeType || 'image/jpeg'),
           ]);
           setUploading(false);
-          if (isCloudinaryConfigured && !cloudRes.url && cloudRes.error) {
+          if (cloudRes.configured && !cloudRes.url && cloudRes.error) {
             setUploadError(cloudRes.error);
             return;
           }
@@ -208,12 +222,10 @@ export const AddAttachmentSheet: React.FC<Props> = ({
           const name = asset.fileName || `Image_${Date.now().toString().slice(-4)}.jpg`;
           const [{ persistentUri }, cloudRes] = await Promise.all([
             readFileForPreview(asset.uri, undefined, asset.mimeType, name),
-            isCloudinaryConfigured
-              ? uploadToCloudinary(asset.uri, name, asset.mimeType || 'image/jpeg')
-              : Promise.resolve({ url: null as string | null, error: undefined as string | undefined }),
+            uploadFileToCloud(asset.uri, name, asset.mimeType || 'image/jpeg'),
           ]);
           setUploading(false);
-          if (isCloudinaryConfigured && !cloudRes.url && cloudRes.error) {
+          if (cloudRes.configured && !cloudRes.url && cloudRes.error) {
             setUploadError(cloudRes.error);
             return;
           }
