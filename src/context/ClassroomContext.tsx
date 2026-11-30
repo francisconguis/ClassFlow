@@ -1,6 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  setDoc,
+  where,
+} from 'firebase/firestore';
 import {
   Announcement,
   Attachment,
@@ -34,13 +42,67 @@ function sanitizeAttachmentForCloud(att: Attachment): Attachment {
     addedAt: att.addedAt,
   };
   if (att.url) clean.url = att.url;
-  if (att.uri && (!att.uri.startsWith('data:') || att.uri.length < 40_000)) {
+  // Allow up to ~350KB data URLs so students & teachers can view/download each other's files via Firestore
+  if (att.uri && (!att.uri.startsWith('data:') || att.uri.length < 350_000)) {
     clean.uri = att.uri;
   }
   if (att.mimeType) clean.mimeType = att.mimeType;
   if (att.sizeBytes !== undefined) clean.sizeBytes = att.sizeBytes;
-  if (att.docContent && att.docContent.length < 40_000) clean.docContent = att.docContent;
+  if (att.docContent && att.docContent.length < 60_000) clean.docContent = att.docContent;
   return clean;
+}
+
+interface SharedCourseDoc {
+  course: Course;
+  topics: Topic[];
+  classwork: ClassworkItem[];
+  announcements: Announcement[];
+  memberIds: string[];
+  updatedAt: string;
+}
+
+function buildSharedCoursePayload(courseId: string, state: SeedState): SharedCourseDoc | null {
+  const course = state.courses.find((c) => c.id === courseId);
+  if (!course) return null;
+
+  const memberSet = new Set<string>();
+  for (const t of course.teachers || []) memberSet.add(t.id);
+  for (const s of course.students || []) memberSet.add(s.id);
+
+  const topics = state.topics.filter((t) => t.courseId === courseId);
+  const announcements = state.announcements
+    .filter((a) => a.courseId === courseId)
+    .map((a) => ({
+      ...a,
+      attachments: (a.attachments || []).map(sanitizeAttachmentForCloud),
+    }));
+  const classwork = state.classwork
+    .filter((cw) => cw.courseId === courseId)
+    .map((cw) => {
+      const cleanSubs: Record<string, StudentSubmission> = {};
+      for (const [sid, sub] of Object.entries(cw.submissions || {})) {
+        cleanSubs[sid] = {
+          ...sub,
+          attachments: (sub.attachments || []).map(sanitizeAttachmentForCloud),
+        };
+      }
+      return {
+        ...cw,
+        attachments: (cw.attachments || []).map(sanitizeAttachmentForCloud),
+        submissions: cleanSubs,
+      };
+    });
+
+  return JSON.parse(
+    JSON.stringify({
+      course,
+      topics,
+      classwork,
+      announcements,
+      memberIds: Array.from(memberSet),
+      updatedAt: new Date().toISOString(),
+    })
+  ) as SharedCourseDoc;
 }
 
 function sanitizeStateForCloud(state: SeedState): SeedState {
@@ -97,7 +159,7 @@ interface ClassroomContextValue {
     room: string;
     theme: CourseThemeKey;
   }) => Course;
-  joinCourse: (code: string) => { ok: boolean; message: string; course?: Course };
+  joinCourse: (code: string) => Promise<{ ok: boolean; message: string; course?: Course }>;
   archiveCourse: (courseId: string, archived: boolean) => void;
   unenrollCourse: (courseId: string) => void;
   deleteCourse: (courseId: string) => void;
@@ -146,8 +208,17 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [state, setState] = useState<SeedState>(() => createInitialSeedState());
   const [ready, setReady] = useState(false);
   const skipNextCloudWriteRef = useRef(false);
+  const sharedCourseIdsRef = useRef<Set<string>>(new Set());
+  const dirtySharedCourseIdsRef = useRef<Set<string>>(new Set());
 
   const storageKey = authUser ? `${STORAGE_KEY}_${authUser.id}` : STORAGE_KEY;
+
+  const markCourseDirtyForSharedSync = useCallback((courseId?: string) => {
+    if (!courseId) return;
+    if (sharedCourseIdsRef.current.has(courseId) || courseId.startsWith('course-')) {
+      dirtySharedCourseIdsRef.current.add(courseId);
+    }
+  }, []);
 
   // Keep currentUser synced with authenticated Google or Demo user
   useEffect(() => {
@@ -158,10 +229,11 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }));
   }, [authUser]);
 
-  // Load from AsyncStorage and subscribe to Cloud Firestore when Google Auth is active
+  // Load from AsyncStorage and subscribe to Cloud Firestore (personal + shared multi-user courses)
   useEffect(() => {
     let mounted = true;
     let unsubCloud: (() => void) | undefined;
+    let unsubShared: (() => void) | undefined;
 
     (async () => {
       try {
@@ -191,7 +263,8 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             if (cloudData && Array.isArray(cloudData.courses)) {
               skipNextCloudWriteRef.current = true;
               setState((prev) => {
-                // Preserve local in-memory file URIs & previewData that were stripped for Firestore's 1MB limit
+                // Keep any shared courses currently loaded from shared_courses as source of truth
+                const sharedIds = sharedCourseIdsRef.current;
                 const localAttMap = new Map<string, Attachment>();
                 for (const cw of prev.classwork) {
                   for (const a of cw.attachments || []) localAttMap.set(a.id, a);
@@ -209,10 +282,17 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                     previewData: a.previewData || local.previewData,
                   };
                 };
-                return {
-                  ...cloudData,
-                  currentUser: authUser,
-                  classwork: cloudData.classwork.map((cw) => {
+
+                const sharedCourses = prev.courses.filter((c) => sharedIds.has(c.id));
+                const sharedTopics = prev.topics.filter((t) => sharedIds.has(t.courseId));
+                const sharedCw = prev.classwork.filter((cw) => sharedIds.has(cw.courseId));
+                const sharedAnn = prev.announcements.filter((a) => sharedIds.has(a.courseId));
+
+                const personalCourses = cloudData.courses.filter((c) => !sharedIds.has(c.id));
+                const personalTopics = cloudData.topics.filter((t) => !sharedIds.has(t.courseId));
+                const personalCw = cloudData.classwork
+                  .filter((cw) => !sharedIds.has(cw.courseId))
+                  .map((cw) => {
                     const mergedSubs: Record<string, StudentSubmission> = {};
                     for (const [sid, sub] of Object.entries(cw.submissions || {})) {
                       mergedSubs[sid] = {
@@ -225,12 +305,117 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                       attachments: (cw.attachments || []).map(mergeAtt),
                       submissions: mergedSubs,
                     };
-                  }),
+                  });
+                const personalAnn = cloudData.announcements.filter((a) => !sharedIds.has(a.courseId));
+
+                return {
+                  ...cloudData,
+                  currentUser: authUser,
+                  courses: [...sharedCourses, ...personalCourses],
+                  topics: [...sharedTopics, ...personalTopics],
+                  classwork: [...sharedCw, ...personalCw],
+                  announcements: [...sharedAnn, ...personalAnn],
                 };
               });
             }
           },
           (err) => console.warn('Firestore snapshot error:', err)
+        );
+
+        // Subscribe to all real multi-user shared courses where this user is a teacher or student!
+        const sharedQuery = query(
+          collection(db, 'shared_courses'),
+          where('memberIds', 'array-contains', authUser.id)
+        );
+        unsubShared = onSnapshot(
+          sharedQuery,
+          (snapshot) => {
+            if (!mounted) return;
+            const docs: SharedCourseDoc[] = [];
+            snapshot.forEach((docSnap) => {
+              const d = docSnap.data() as SharedCourseDoc;
+              if (d && d.course) {
+                docs.push(d);
+                sharedCourseIdsRef.current.add(d.course.id);
+              }
+            });
+            if (docs.length === 0) return;
+
+            skipNextCloudWriteRef.current = true;
+            setState((prev) => {
+              const incomingIds = new Set(docs.map((d) => d.course.id));
+              const localAttMap = new Map<string, Attachment>();
+              for (const cw of prev.classwork) {
+                for (const a of cw.attachments || []) localAttMap.set(a.id, a);
+                for (const sub of Object.values(cw.submissions || {})) {
+                  for (const a of sub.attachments || []) localAttMap.set(a.id, a);
+                }
+              }
+              const mergeAtt = (a: Attachment): Attachment => {
+                const local = localAttMap.get(a.id);
+                if (!local) return a;
+                return {
+                  ...a,
+                  uri: a.uri || local.uri,
+                  docContent: a.docContent || local.docContent,
+                  previewData: a.previewData || local.previewData,
+                };
+              };
+
+              const mergedCourses: Course[] = docs.map((d) => {
+                const isTeacher = (d.course.teachers || []).some((t) => t.id === authUser.id);
+                return {
+                  ...d.course,
+                  role: isTeacher ? 'teacher' : 'student',
+                };
+              });
+
+              const mergedTopics: Topic[] = docs.flatMap((d) => d.topics || []);
+              const mergedAnnouncements: Announcement[] = docs.flatMap((d) =>
+                (d.announcements || []).map((a) => ({
+                  ...a,
+                  attachments: (a.attachments || []).map(mergeAtt),
+                }))
+              );
+              const mergedClasswork: ClassworkItem[] = docs.flatMap((d) =>
+                (d.classwork || []).map((cw) => {
+                  const subs: Record<string, StudentSubmission> = {};
+                  for (const [sid, sub] of Object.entries(cw.submissions || {})) {
+                    subs[sid] = {
+                      ...sub,
+                      attachments: (sub.attachments || []).map(mergeAtt),
+                    };
+                  }
+                  return {
+                    ...cw,
+                    attachments: (cw.attachments || []).map(mergeAtt),
+                    submissions: subs,
+                  };
+                })
+              );
+
+              return {
+                ...prev,
+                courses: [
+                  ...mergedCourses,
+                  ...prev.courses.filter((c) => !incomingIds.has(c.id)),
+                ],
+                topics: [
+                  ...mergedTopics,
+                  ...prev.topics.filter((t) => !incomingIds.has(t.courseId)),
+                ],
+                announcements: [
+                  ...mergedAnnouncements,
+                  ...prev.announcements.filter((a) => !incomingIds.has(a.courseId)),
+                ],
+                classwork: [
+                  ...mergedClasswork,
+                  ...prev.classwork.filter((cw) => !incomingIds.has(cw.courseId)),
+                ],
+              };
+            });
+          },
+          (err) => console.warn('Shared courses snapshot error:', err)
         );
       }
     })();
@@ -238,10 +423,11 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return () => {
       mounted = false;
       if (unsubCloud) unsubCloud();
+      if (unsubShared) unsubShared();
     };
   }, [storageKey, isCloudEnabled, authUser]);
 
-  // Persist locally & to Cloud Firestore safely (never throws synchronously)
+  // Persist locally, to personal Firestore doc, and to any modified shared_courses docs
   useEffect(() => {
     if (!ready) return;
 
@@ -249,7 +435,6 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       try {
         await AsyncStorage.setItem(storageKey, JSON.stringify(state));
       } catch {
-        // If browser localStorage exceeds 5MB quota due to large base64 files, save compact copy
         try {
           await AsyncStorage.setItem(storageKey, JSON.stringify(sanitizeStateForCloud(state)));
         } catch (e2) {
@@ -258,6 +443,25 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
 
       if (isCloudEnabled && db && authUser) {
+        // Sync any dirty shared courses to shared_courses/{courseId} so all teachers & students see changes live
+        if (dirtySharedCourseIdsRef.current.size > 0) {
+          const toSync = Array.from(dirtySharedCourseIdsRef.current);
+          dirtySharedCourseIdsRef.current.clear();
+          for (const cid of toSync) {
+            const payload = buildSharedCoursePayload(cid, state);
+            if (!payload) continue;
+            try {
+              await setDoc(doc(db, 'shared_courses', cid), payload);
+              await setDoc(doc(db, 'course_codes', payload.course.code.toLowerCase()), {
+                courseId: cid,
+                updatedAt: payload.updatedAt,
+              });
+            } catch (e) {
+              console.warn(`Failed to sync shared course ${cid}:`, e);
+            }
+          }
+        }
+
         if (skipNextCloudWriteRef.current) {
           skipNextCloudWriteRef.current = false;
           return;
@@ -292,33 +496,38 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         role: 'teacher',
         archived: false,
         teachers: [state.currentUser],
-        students: [
-          {
-            id: 's-1',
-            name: 'Bianca Villanueva',
-            email: 'b.villanueva@pup.edu.ph',
-            avatarColor: '#B80672',
-          },
-          {
-            id: 's-2',
-            name: 'Carlo Bautista',
-            email: 'c.bautista@pup.edu.ph',
-            avatarColor: '#C26401',
-          },
-        ],
+        // Real classes in cloud mode start with 0 students so real joined accounts appear cleanly
+        students: isCloudEnabled
+          ? []
+          : [
+              {
+                id: 's-1',
+                name: 'Bianca Villanueva',
+                email: 'b.villanueva@pup.edu.ph',
+                avatarColor: '#B80672',
+              },
+              {
+                id: 's-2',
+                name: 'Carlo Bautista',
+                email: 'c.bautista@pup.edu.ph',
+                avatarColor: '#C26401',
+              },
+            ],
         createdAt: new Date().toISOString(),
       };
+      sharedCourseIdsRef.current.add(newCourse.id);
+      markCourseDirtyForSharedSync(newCourse.id);
       setState((prev) => ({
         ...prev,
         courses: [newCourse, ...prev.courses],
       }));
       return newCourse;
     },
-    [state.currentUser]
+    [state.currentUser, isCloudEnabled, markCourseDirtyForSharedSync]
   );
 
   const joinCourse = useCallback(
-    (rawCode: string): { ok: boolean; message: string; course?: Course } => {
+    async (rawCode: string): Promise<{ ok: boolean; message: string; course?: Course }> => {
       const code = rawCode.trim().toLowerCase();
       if (code.length < 5 || code.length > 8) {
         return { ok: false, message: 'Class codes are 5–8 letters or numbers with no spaces.' };
@@ -326,6 +535,7 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const existing = state.courses.find((c) => c.code.toLowerCase() === code);
       if (existing) {
         if (existing.archived) {
+          markCourseDirtyForSharedSync(existing.id);
           setState((prev) => ({
             ...prev,
             courses: prev.courses.map((c) =>
@@ -337,6 +547,114 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return { ok: false, message: `You are already in "${existing.name}".` };
       }
 
+      // 1. Real multi-user cloud lookup in Firestore (course_codes/{code} -> shared_courses/{courseId})
+      if (isCloudEnabled && db && authUser) {
+        try {
+          const codeSnap = await getDoc(doc(db, 'course_codes', code));
+          if (codeSnap.exists()) {
+            const { courseId } = codeSnap.data() as { courseId?: string };
+            if (courseId) {
+              const sharedRef = doc(db, 'shared_courses', courseId);
+              const sharedSnap = await getDoc(sharedRef);
+              if (sharedSnap.exists()) {
+                const sharedDoc = sharedSnap.data() as SharedCourseDoc;
+                const isTeacher = (sharedDoc.course.teachers || []).some(
+                  (t) => t.id === authUser.id
+                );
+                const alreadyStudent = (sharedDoc.course.students || []).some(
+                  (s) => s.id === authUser.id
+                );
+
+                const updatedStudents =
+                  isTeacher || alreadyStudent
+                    ? sharedDoc.course.students || []
+                    : [...(sharedDoc.course.students || []), authUser];
+
+                const updatedMemberIds = Array.from(
+                  new Set([...(sharedDoc.memberIds || []), authUser.id])
+                );
+
+                // Ensure student has an 'assigned' submission slot on every non-material classwork
+                const updatedClasswork = (sharedDoc.classwork || []).map((cw) => {
+                  if (isTeacher || cw.type === 'material' || cw.submissions?.[authUser.id]) {
+                    return cw;
+                  }
+                  return {
+                    ...cw,
+                    submissions: {
+                      ...(cw.submissions || {}),
+                      [authUser.id]: {
+                        studentId: authUser.id,
+                        studentName: authUser.name,
+                        studentAvatarColor: authUser.avatarColor,
+                        state: 'assigned' as const,
+                        attachments: [],
+                        privateComments: [],
+                      },
+                    },
+                  };
+                });
+
+                const updatedDoc: SharedCourseDoc = JSON.parse(
+                  JSON.stringify({
+                    ...sharedDoc,
+                    course: {
+                      ...sharedDoc.course,
+                      students: updatedStudents,
+                    },
+                    classwork: updatedClasswork,
+                    memberIds: updatedMemberIds,
+                    updatedAt: new Date().toISOString(),
+                  })
+                );
+
+                await setDoc(sharedRef, updatedDoc);
+                sharedCourseIdsRef.current.add(courseId);
+
+                const joinedCourse: Course = {
+                  ...updatedDoc.course,
+                  role: isTeacher ? 'teacher' : 'student',
+                };
+
+                setState((prev) => ({
+                  ...prev,
+                  courses: [
+                    joinedCourse,
+                    ...prev.courses.filter((c) => c.id !== courseId),
+                  ],
+                  topics: [
+                    ...(updatedDoc.topics || []),
+                    ...prev.topics.filter((t) => t.courseId !== courseId),
+                  ],
+                  announcements: [
+                    ...(updatedDoc.announcements || []),
+                    ...prev.announcements.filter((a) => a.courseId !== courseId),
+                  ],
+                  classwork: [
+                    ...(updatedDoc.classwork || []),
+                    ...prev.classwork.filter((cw) => cw.courseId !== courseId),
+                  ],
+                }));
+
+                return {
+                  ok: true,
+                  message: `Joined ${joinedCourse.name}`,
+                  course: joinedCourse,
+                };
+              }
+            }
+          } else if (code !== 'demo123') {
+            return {
+              ok: false,
+              message: `No class found with code "${code}". Double-check the code with your teacher (or try "demo123").`,
+            };
+          }
+        } catch (err) {
+          console.warn('Firestore join lookup error:', err);
+        }
+      }
+
+      // 2. Offline / Demo fallback (for "demo123" or Offline Demo Mode)
       const themes: CourseThemeKey[] = ['blue', 'teal', 'green', 'purple', 'orange', 'pink'];
       const theme = themes[code.charCodeAt(0) % themes.length];
       const newCourse: Course = {
@@ -383,15 +701,19 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }));
       return { ok: true, message: `Joined ${newCourse.name}`, course: newCourse };
     },
-    [state.courses, state.currentUser]
+    [state.courses, state.currentUser, isCloudEnabled, authUser, markCourseDirtyForSharedSync]
   );
 
-  const archiveCourse = useCallback((courseId: string, archived: boolean) => {
-    setState((prev) => ({
-      ...prev,
-      courses: prev.courses.map((c) => (c.id === courseId ? { ...c, archived } : c)),
-    }));
-  }, []);
+  const archiveCourse = useCallback(
+    (courseId: string, archived: boolean) => {
+      markCourseDirtyForSharedSync(courseId);
+      setState((prev) => ({
+        ...prev,
+        courses: prev.courses.map((c) => (c.id === courseId ? { ...c, archived } : c)),
+      }));
+    },
+    [markCourseDirtyForSharedSync]
+  );
 
   const unenrollCourse = useCallback((courseId: string) => {
     setState((prev) => ({
@@ -425,63 +747,79 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         comments: [],
         createdAt: new Date().toISOString(),
       };
+      markCourseDirtyForSharedSync(courseId);
       setState((prev) => ({
         ...prev,
         announcements: [newAnn, ...prev.announcements],
       }));
     },
-    [state.currentUser]
+    [state.currentUser, markCourseDirtyForSharedSync]
   );
 
-  const deleteAnnouncement = useCallback((announcementId: string) => {
-    setState((prev) => ({
-      ...prev,
-      announcements: prev.announcements.filter((a) => a.id !== announcementId),
-    }));
-  }, []);
+  const deleteAnnouncement = useCallback(
+    (announcementId: string) => {
+      setState((prev) => {
+        const target = prev.announcements.find((a) => a.id === announcementId);
+        if (target) markCourseDirtyForSharedSync(target.courseId);
+        return {
+          ...prev,
+          announcements: prev.announcements.filter((a) => a.id !== announcementId),
+        };
+      });
+    },
+    [markCourseDirtyForSharedSync]
+  );
 
   const addAnnouncementComment = useCallback(
     (announcementId: string, text: string) => {
       const trimmed = text.trim();
       if (!trimmed) return;
-      setState((prev) => ({
-        ...prev,
-        announcements: prev.announcements.map((a) =>
-          a.id === announcementId
-            ? {
-                ...a,
-                comments: [
-                  ...a.comments,
-                  {
-                    id: uid('ac'),
-                    authorId: prev.currentUser.id,
-                    authorName: prev.currentUser.name,
-                    authorAvatarColor: prev.currentUser.avatarColor,
-                    text: trimmed,
-                    createdAt: new Date().toISOString(),
-                  },
-                ],
-              }
-            : a
-        ),
-      }));
+      setState((prev) => {
+        const target = prev.announcements.find((a) => a.id === announcementId);
+        if (target) markCourseDirtyForSharedSync(target.courseId);
+        return {
+          ...prev,
+          announcements: prev.announcements.map((a) =>
+            a.id === announcementId
+              ? {
+                  ...a,
+                  comments: [
+                    ...a.comments,
+                    {
+                      id: uid('ac'),
+                      authorId: prev.currentUser.id,
+                      authorName: prev.currentUser.name,
+                      authorAvatarColor: prev.currentUser.avatarColor,
+                      text: trimmed,
+                      createdAt: new Date().toISOString(),
+                    },
+                  ],
+                }
+              : a
+          ),
+        };
+      });
     },
-    []
+    [markCourseDirtyForSharedSync]
   );
 
-  const createTopic = useCallback((courseId: string, name: string): Topic => {
-    const newTopic: Topic = {
-      id: uid('top'),
-      courseId,
-      name: name.trim(),
-      order: Date.now(),
-    };
-    setState((prev) => ({
-      ...prev,
-      topics: [...prev.topics, newTopic],
-    }));
-    return newTopic;
-  }, []);
+  const createTopic = useCallback(
+    (courseId: string, name: string): Topic => {
+      const newTopic: Topic = {
+        id: uid('top'),
+        courseId,
+        name: name.trim(),
+        order: Date.now(),
+      };
+      markCourseDirtyForSharedSync(courseId);
+      setState((prev) => ({
+        ...prev,
+        topics: [...prev.topics, newTopic],
+      }));
+      return newTopic;
+    },
+    [markCourseDirtyForSharedSync]
+  );
 
   const createClasswork = useCallback(
     (input: {
@@ -543,6 +881,7 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           }
         : null;
 
+      markCourseDirtyForSharedSync(input.courseId);
       setState((prev) => ({
         ...prev,
         classwork: [newItem, ...prev.classwork],
@@ -550,67 +889,79 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }));
       return newItem;
     },
-    [state.courses, state.currentUser]
+    [state.courses, state.currentUser, markCourseDirtyForSharedSync]
   );
 
-  const addClassworkComment = useCallback((classworkId: string, text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    setState((prev) => ({
-      ...prev,
-      classwork: prev.classwork.map((cw) =>
-        cw.id === classworkId
-          ? {
-              ...cw,
-              classComments: [
-                ...cw.classComments,
-                {
-                  id: uid('cc'),
-                  authorId: prev.currentUser.id,
-                  authorName: prev.currentUser.name,
-                  authorAvatarColor: prev.currentUser.avatarColor,
-                  text: trimmed,
-                  createdAt: new Date().toISOString(),
-                },
-              ],
-            }
-          : cw
-      ),
-    }));
-  }, []);
+  const addClassworkComment = useCallback(
+    (classworkId: string, text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      setState((prev) => {
+        const target = prev.classwork.find((cw) => cw.id === classworkId);
+        if (target) markCourseDirtyForSharedSync(target.courseId);
+        return {
+          ...prev,
+          classwork: prev.classwork.map((cw) =>
+            cw.id === classworkId
+              ? {
+                  ...cw,
+                  classComments: [
+                    ...cw.classComments,
+                    {
+                      id: uid('cc'),
+                      authorId: prev.currentUser.id,
+                      authorName: prev.currentUser.name,
+                      authorAvatarColor: prev.currentUser.avatarColor,
+                      text: trimmed,
+                      createdAt: new Date().toISOString(),
+                    },
+                  ],
+                }
+              : cw
+          ),
+        };
+      });
+    },
+    [markCourseDirtyForSharedSync]
+  );
 
-  const answerQuestion = useCallback((classworkId: string, answer: string) => {
-    setState((prev) => {
-      const me = prev.currentUser;
-      return {
-        ...prev,
-        classwork: prev.classwork.map((cw) => {
-          if (cw.id !== classworkId) return cw;
-          const existing = cw.submissions[me.id] ?? {
-            studentId: me.id,
-            studentName: me.name,
-            studentAvatarColor: me.avatarColor,
-            state: 'assigned' as const,
-            attachments: [],
-            privateComments: [],
-          };
-          const late = isPastDue(cw.dueDate);
-          return {
-            ...cw,
-            studentAnswers: { ...(cw.studentAnswers ?? {}), [me.id]: answer },
-            submissions: {
-              ...cw.submissions,
-              [me.id]: {
-                ...existing,
-                state: late ? 'turned_in_late' : 'turned_in',
-                turnedInAt: new Date().toISOString(),
+  const answerQuestion = useCallback(
+    (classworkId: string, answer: string) => {
+      setState((prev) => {
+        const target = prev.classwork.find((cw) => cw.id === classworkId);
+        if (target) markCourseDirtyForSharedSync(target.courseId);
+        const me = prev.currentUser;
+        return {
+          ...prev,
+          classwork: prev.classwork.map((cw) => {
+            if (cw.id !== classworkId) return cw;
+            const existing = cw.submissions[me.id] ?? {
+              studentId: me.id,
+              studentName: me.name,
+              studentAvatarColor: me.avatarColor,
+              state: 'assigned' as const,
+              attachments: [],
+              privateComments: [],
+            };
+            const late = isPastDue(cw.dueDate);
+            return {
+              ...cw,
+              studentAnswers: { ...(cw.studentAnswers ?? {}), [me.id]: answer },
+              submissions: {
+                ...cw.submissions,
+                [me.id]: {
+                  ...existing,
+                  state: late ? 'turned_in_late' : 'turned_in',
+                  turnedInAt: new Date().toISOString(),
+                },
               },
-            },
-          };
-        }),
-      };
-    });
-  }, []);
+            };
+          }),
+        };
+      });
+    },
+    [markCourseDirtyForSharedSync]
+  );
 
   const ensureMySubmission = (
     cw: ClassworkItem,
@@ -630,23 +981,27 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const addSubmissionAttachment = useCallback(
     (classworkId: string, attachment: Attachment) => {
-      setState((prev) => ({
-        ...prev,
-        classwork: prev.classwork.map((cw) => {
-          if (cw.id !== classworkId) return cw;
-          const sub = ensureMySubmission(cw, prev.currentUser);
-          return {
-            ...cw,
-            submissions: {
-              ...cw.submissions,
-              [prev.currentUser.id]: {
-                ...sub,
-                attachments: [...sub.attachments, attachment],
+      setState((prev) => {
+        const target = prev.classwork.find((cw) => cw.id === classworkId);
+        if (target) markCourseDirtyForSharedSync(target.courseId);
+        return {
+          ...prev,
+          classwork: prev.classwork.map((cw) => {
+            if (cw.id !== classworkId) return cw;
+            const sub = ensureMySubmission(cw, prev.currentUser);
+            return {
+              ...cw,
+              submissions: {
+                ...cw.submissions,
+                [prev.currentUser.id]: {
+                  ...sub,
+                  attachments: [...sub.attachments, attachment],
+                },
               },
-            },
-          };
-        }),
-      }));
+            };
+          }),
+        };
+      });
 
       // If signed into Firebase, upload local file/photo to Firebase Storage in background
       if (isCloudEnabled && attachment.uri && authUser) {
@@ -680,115 +1035,141 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [isCloudEnabled, authUser]
   );
 
-  const removeSubmissionAttachment = useCallback((classworkId: string, attachmentId: string) => {
-    setState((prev) => ({
-      ...prev,
-      classwork: prev.classwork.map((cw) => {
-        if (cw.id !== classworkId) return cw;
-        const sub = ensureMySubmission(cw, prev.currentUser);
+  const removeSubmissionAttachment = useCallback(
+    (classworkId: string, attachmentId: string) => {
+      setState((prev) => {
+        const target = prev.classwork.find((cw) => cw.id === classworkId);
+        if (target) markCourseDirtyForSharedSync(target.courseId);
         return {
-          ...cw,
-          submissions: {
-            ...cw.submissions,
-            [prev.currentUser.id]: {
-              ...sub,
-              attachments: sub.attachments.filter((a) => a.id !== attachmentId),
-            },
-          },
+          ...prev,
+          classwork: prev.classwork.map((cw) => {
+            if (cw.id !== classworkId) return cw;
+            const sub = ensureMySubmission(cw, prev.currentUser);
+            return {
+              ...cw,
+              submissions: {
+                ...cw.submissions,
+                [prev.currentUser.id]: {
+                  ...sub,
+                  attachments: sub.attachments.filter((a) => a.id !== attachmentId),
+                },
+              },
+            };
+          }),
         };
-      }),
-    }));
-  }, []);
+      });
+    },
+    [markCourseDirtyForSharedSync]
+  );
 
-  const turnInWork = useCallback((classworkId: string) => {
-    setState((prev) => ({
-      ...prev,
-      classwork: prev.classwork.map((cw) => {
-        if (cw.id !== classworkId) return cw;
-        const sub = ensureMySubmission(cw, prev.currentUser);
-        const late = isPastDue(cw.dueDate);
+  const turnInWork = useCallback(
+    (classworkId: string) => {
+      setState((prev) => {
+        const target = prev.classwork.find((cw) => cw.id === classworkId);
+        if (target) markCourseDirtyForSharedSync(target.courseId);
         return {
-          ...cw,
-          submissions: {
-            ...cw.submissions,
-            [prev.currentUser.id]: {
-              ...sub,
-              state: late ? 'turned_in_late' : 'turned_in',
-              turnedInAt: new Date().toISOString(),
-            },
-          },
+          ...prev,
+          classwork: prev.classwork.map((cw) => {
+            if (cw.id !== classworkId) return cw;
+            const sub = ensureMySubmission(cw, prev.currentUser);
+            const late = isPastDue(cw.dueDate);
+            return {
+              ...cw,
+              submissions: {
+                ...cw.submissions,
+                [prev.currentUser.id]: {
+                  ...sub,
+                  state: late ? 'turned_in_late' : 'turned_in',
+                  turnedInAt: new Date().toISOString(),
+                },
+              },
+            };
+          }),
         };
-      }),
-    }));
-  }, []);
+      });
+    },
+    [markCourseDirtyForSharedSync]
+  );
 
-  const unsubmitWork = useCallback((classworkId: string) => {
-    setState((prev) => ({
-      ...prev,
-      classwork: prev.classwork.map((cw) => {
-        if (cw.id !== classworkId) return cw;
-        const sub = ensureMySubmission(cw, prev.currentUser);
+  const unsubmitWork = useCallback(
+    (classworkId: string) => {
+      setState((prev) => {
+        const target = prev.classwork.find((cw) => cw.id === classworkId);
+        if (target) markCourseDirtyForSharedSync(target.courseId);
         return {
-          ...cw,
-          submissions: {
-            ...cw.submissions,
-            [prev.currentUser.id]: {
-              ...sub,
-              state: 'assigned',
-              turnedInAt: undefined,
-            },
-          },
+          ...prev,
+          classwork: prev.classwork.map((cw) => {
+            if (cw.id !== classworkId) return cw;
+            const sub = ensureMySubmission(cw, prev.currentUser);
+            return {
+              ...cw,
+              submissions: {
+                ...cw.submissions,
+                [prev.currentUser.id]: {
+                  ...sub,
+                  state: 'assigned',
+                  turnedInAt: undefined,
+                },
+              },
+            };
+          }),
         };
-      }),
-    }));
-  }, []);
+      });
+    },
+    [markCourseDirtyForSharedSync]
+  );
 
   const addPrivateComment = useCallback(
     (classworkId: string, studentId: string, text: string) => {
       const trimmed = text.trim();
       if (!trimmed) return;
-      setState((prev) => ({
-        ...prev,
-        classwork: prev.classwork.map((cw) => {
-          if (cw.id !== classworkId) return cw;
-          const existing = cw.submissions[studentId] ?? {
-            studentId,
-            studentName: prev.currentUser.name,
-            studentAvatarColor: prev.currentUser.avatarColor,
-            state: 'assigned' as const,
-            attachments: [],
-            privateComments: [],
-          };
-          return {
-            ...cw,
-            submissions: {
-              ...cw.submissions,
-              [studentId]: {
-                ...existing,
-                privateComments: [
-                  ...existing.privateComments,
-                  {
-                    id: uid('pc'),
-                    authorId: prev.currentUser.id,
-                    authorName: prev.currentUser.name,
-                    authorAvatarColor: prev.currentUser.avatarColor,
-                    text: trimmed,
-                    createdAt: new Date().toISOString(),
-                  },
-                ],
+      setState((prev) => {
+        const target = prev.classwork.find((cw) => cw.id === classworkId);
+        if (target) markCourseDirtyForSharedSync(target.courseId);
+        return {
+          ...prev,
+          classwork: prev.classwork.map((cw) => {
+            if (cw.id !== classworkId) return cw;
+            const existing = cw.submissions[studentId] ?? {
+              studentId,
+              studentName: prev.currentUser.name,
+              studentAvatarColor: prev.currentUser.avatarColor,
+              state: 'assigned' as const,
+              attachments: [],
+              privateComments: [],
+            };
+            return {
+              ...cw,
+              submissions: {
+                ...cw.submissions,
+                [studentId]: {
+                  ...existing,
+                  privateComments: [
+                    ...existing.privateComments,
+                    {
+                      id: uid('pc'),
+                      authorId: prev.currentUser.id,
+                      authorName: prev.currentUser.name,
+                      authorAvatarColor: prev.currentUser.avatarColor,
+                      text: trimmed,
+                      createdAt: new Date().toISOString(),
+                    },
+                  ],
+                },
               },
-            },
-          };
-        }),
-      }));
+            };
+          }),
+        };
+      });
     },
-    []
+    [markCourseDirtyForSharedSync]
   );
 
   const gradeAndReturnSubmission = useCallback(
     (classworkId: string, studentId: string, grade: number) => {
       setState((prev) => {
         const cwTarget = prev.classwork.find((c) => c.id === classworkId);
+        if (cwTarget) markCourseDirtyForSharedSync(cwTarget.courseId);
         const course = cwTarget
           ? prev.courses.find((c) => c.id === cwTarget.courseId)
           : undefined;

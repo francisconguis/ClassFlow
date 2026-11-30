@@ -177,18 +177,26 @@ export const JoinClassModal: React.FC<{
   const { currentUser, joinCourse } = useClassroom();
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
+  const [joining, setJoining] = useState(false);
 
-  const handleJoin = () => {
-    const res = joinCourse(code);
-    if (!res.ok) {
-      setError(res.message);
-      return;
-    }
-    setCode('');
+  const handleJoin = async () => {
+    if (joining) return;
+    setJoining(true);
     setError('');
-    onClose();
-    if (res.course) {
-      onJoined(res.course.id);
+    try {
+      const res = await joinCourse(code);
+      if (!res.ok) {
+        setError(res.message);
+        return;
+      }
+      setCode('');
+      setError('');
+      onClose();
+      if (res.course) {
+        onJoined(res.course.id);
+      }
+    } finally {
+      setJoining(false);
     }
   };
 
@@ -202,10 +210,13 @@ export const JoinClassModal: React.FC<{
           <Text style={styles.modalTitle}>Join class</Text>
           <TouchableOpacity
             onPress={handleJoin}
-            disabled={code.trim().length < 5}
-            style={[styles.createBtn, code.trim().length < 5 && styles.createBtnDisabled]}
+            disabled={joining || code.trim().length < 5}
+            style={[
+              styles.createBtn,
+              (joining || code.trim().length < 5) && styles.createBtnDisabled,
+            ]}
           >
-            <Text style={styles.createBtnText}>Join</Text>
+            <Text style={styles.createBtnText}>{joining ? 'Joining...' : 'Join'}</Text>
           </TouchableOpacity>
         </View>
 
