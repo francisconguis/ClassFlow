@@ -1,6 +1,7 @@
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../config/firebase';
 import { Attachment, OfficePreviewData } from '../types/classroom';
+import { isCloudinaryConfigured, uploadToCloudinary } from './cloudinaryUpload';
 
 const CHUNK_SIZE = 620_000; // ~620KB chars per Firestore doc (safely under 1MB limit)
 const MAX_TOTAL_CHARS = 12_000_000; // ~9MB file cap for free Firestore Spark storage
@@ -8,18 +9,60 @@ const MAX_TOTAL_CHARS = 12_000_000; // ~9MB file cap for free Firestore Spark st
 const memoryCache = new Map<string, Partial<Attachment>>();
 
 /**
- * Stores an attachment's file data URI, docContent, and structured previewData
- * in Firestore `shared_files/{attachmentId}` (chunked if large) so ANY signed-in
- * teacher or student can preview and download the exact file on any device.
+ * Uploads an attachment to Cloudinary (if configured, returning a permanent HTTPS URL
+ * that supports large files & Microsoft PowerPoint Online viewer) and saves metadata +
+ * previewData in Firestore `shared_files/{attachmentId}`.
+ * Falls back to chunked Firestore storage when Cloudinary is not configured.
  */
-export async function uploadSharedAttachmentToFirestore(att: Attachment): Promise<void> {
-  if (!db || !isFirebaseConfigured) return;
-  const hasPayload = Boolean(att.uri || att.docContent || att.previewData);
-  if (!hasPayload) return;
+export async function uploadSharedAttachmentToFirestore(
+  att: Attachment
+): Promise<string | null> {
+  if (!db || !isFirebaseConfigured) return null;
+  const hasPayload = Boolean(att.uri || att.url || att.docContent || att.previewData);
+  if (!hasPayload) return null;
 
   try {
+    let cloudUrl = att.url && /^https?:\/\//i.test(att.url) ? att.url : '';
+
+    // 1. Prefer Cloudinary for fast binary uploads & direct HTTPS URLs (no Firestore chunk bloat)
+    if (!cloudUrl && isCloudinaryConfigured && att.uri) {
+      const uploaded = await uploadToCloudinary(att.uri, att.name, att.mimeType);
+      if (uploaded) {
+        cloudUrl = uploaded;
+      }
+    }
+
+    const previewDataJson = att.previewData ? JSON.stringify(att.previewData) : '';
+    const docContentStr = att.docContent || '';
+    const inlinePreview = previewDataJson.length <= 500_000 ? previewDataJson : '';
+    const inlineDoc =
+      docContentStr.length <= 200_000 ? docContentStr : docContentStr.slice(0, 200_000);
+
+    // If Cloudinary succeeded, store lightweight pointer in shared_files (0 chunks needed!)
+    if (cloudUrl) {
+      await setDoc(doc(db, 'shared_files', att.id), {
+        id: att.id,
+        name: att.name,
+        mimeType: att.mimeType || '',
+        sizeBytes: att.sizeBytes || 0,
+        url: cloudUrl,
+        chunkCount: 0,
+        previewDataJson: inlinePreview,
+        docContent: inlineDoc,
+        updatedAt: new Date().toISOString(),
+      });
+
+      memoryCache.set(att.id, {
+        url: cloudUrl,
+        uri: att.uri,
+        docContent: att.docContent,
+        previewData: att.previewData,
+      });
+      return cloudUrl;
+    }
+
+    // 2. Fallback: chunked Firestore storage (up to ~9MB) when Cloudinary is not configured
     let uriStr = att.uri || '';
-    // If URI is a blob: or file:// URI (e.g. native iOS/Android or large web file), convert to data: URL
     if (uriStr && !uriStr.startsWith('data:') && !/^https?:\/\//i.test(uriStr)) {
       try {
         const blob = await (await fetch(uriStr)).blob();
@@ -39,16 +82,9 @@ export async function uploadSharedAttachmentToFirestore(att: Attachment): Promis
     } else if (uriStr && !uriStr.startsWith('data:')) {
       uriStr = '';
     }
-    const previewDataJson = att.previewData ? JSON.stringify(att.previewData) : '';
-    const docContentStr = att.docContent || '';
 
-    // Skip if raw base64 is larger than 12M chars (~9MB) to avoid excessive Firestore writes
     const safeUri = uriStr.length <= MAX_TOTAL_CHARS ? uriStr : '';
     const chunkCount = safeUri ? Math.ceil(safeUri.length / CHUNK_SIZE) : 0;
-
-    // Store metadata & previewDataJson (chunk previewDataJson too if large, otherwise inline)
-    const inlinePreview = previewDataJson.length <= 500_000 ? previewDataJson : '';
-    const inlineDoc = docContentStr.length <= 200_000 ? docContentStr : docContentStr.slice(0, 200_000);
 
     await setDoc(doc(db, 'shared_files', att.id), {
       id: att.id,
@@ -74,8 +110,10 @@ export async function uploadSharedAttachmentToFirestore(att: Attachment): Promis
       docContent: att.docContent,
       previewData: att.previewData,
     });
+    return null;
   } catch (err) {
-    console.warn(`Failed to upload shared file ${att.id} to Firestore:`, err);
+    console.warn(`Failed to upload shared file ${att.id}:`, err);
+    return null;
   }
 }
 
@@ -90,6 +128,7 @@ export async function fetchSharedAttachmentFromFirestore(
   if (cached) {
     return {
       ...att,
+      url: att.url || cached.url,
       uri: att.uri || cached.uri,
       docContent: att.docContent || cached.docContent,
       previewData: att.previewData || cached.previewData,
@@ -103,6 +142,7 @@ export async function fetchSharedAttachmentFromFirestore(
     if (!metaSnap.exists()) return att;
 
     const meta = metaSnap.data() as {
+      url?: string;
       chunkCount?: number;
       previewDataJson?: string;
       docContent?: string;
@@ -110,7 +150,7 @@ export async function fetchSharedAttachmentFromFirestore(
 
     let fullUri = att.uri;
     const chunkCount = meta.chunkCount || 0;
-    if (!fullUri && chunkCount > 0) {
+    if (!meta.url && !fullUri && chunkCount > 0) {
       const chunkPromises = Array.from({ length: chunkCount }, (_, i) =>
         getDoc(doc(db!, 'shared_files', att.id, 'chunks', String(i)))
       );
@@ -131,12 +171,14 @@ export async function fetchSharedAttachmentFromFirestore(
 
     const hydrated: Attachment = {
       ...att,
+      url: att.url || meta.url || undefined,
       uri: fullUri,
       docContent: att.docContent || meta.docContent || undefined,
       previewData,
     };
 
     memoryCache.set(att.id, {
+      url: hydrated.url,
       uri: hydrated.uri,
       docContent: hydrated.docContent,
       previewData: hydrated.previewData,

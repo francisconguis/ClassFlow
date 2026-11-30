@@ -899,7 +899,25 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       markCourseDirtyForSharedSync(input.courseId);
       if (isCloudEnabled && input.attachments && input.attachments.length > 0) {
-        input.attachments.forEach((att) => uploadSharedAttachmentToFirestore(att));
+        input.attachments.forEach((att) => {
+          uploadSharedAttachmentToFirestore(att).then((cloudUrl) => {
+            if (!cloudUrl) return;
+            markCourseDirtyForSharedSync(input.courseId);
+            setState((prev) => ({
+              ...prev,
+              classwork: prev.classwork.map((cw) =>
+                cw.id === newItem.id
+                  ? {
+                      ...cw,
+                      attachments: cw.attachments.map((a) =>
+                        a.id === att.id ? { ...a, url: cloudUrl } : a
+                      ),
+                    }
+                  : cw
+              ),
+            }));
+          });
+        });
       }
       setState((prev) => ({
         ...prev,
@@ -1076,9 +1094,35 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         };
       });
 
-      // Upload file payload & previewData to Firestore shared_files so teachers/students can preview & download it
+      // Upload file to Cloudinary (if configured) or Firestore shared_files, then save HTTPS URL on submission
       if (isCloudEnabled) {
-        uploadSharedAttachmentToFirestore(attachment);
+        uploadSharedAttachmentToFirestore(attachment).then((cloudUrl) => {
+          if (!cloudUrl) return;
+          setState((prev) => {
+            const target = prev.classwork.find((cw) => cw.id === classworkId);
+            if (target) markCourseDirtyForSharedSync(target.courseId);
+            return {
+              ...prev,
+              classwork: prev.classwork.map((cw) => {
+                if (cw.id !== classworkId) return cw;
+                const sub = cw.submissions[prev.currentUser.id];
+                if (!sub) return cw;
+                return {
+                  ...cw,
+                  submissions: {
+                    ...cw.submissions,
+                    [prev.currentUser.id]: {
+                      ...sub,
+                      attachments: sub.attachments.map((a) =>
+                        a.id === attachment.id ? { ...a, url: cloudUrl } : a
+                      ),
+                    },
+                  },
+                };
+              }),
+            };
+          });
+        });
       }
 
       // Also attempt Firebase Storage upload if enabled
