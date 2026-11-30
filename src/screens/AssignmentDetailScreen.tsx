@@ -22,6 +22,7 @@ import { Avatar } from '../components/Avatar';
 import { AttachmentChip } from '../components/AttachmentChip';
 import { AttachmentPreviewModal } from '../components/AttachmentPreviewModal';
 import { AddAttachmentSheet } from '../components/AddAttachmentSheet';
+import { CreateClassworkModal } from '../components/CreateClassworkModal';
 import { formatDueDate, formatShortDate, getSubmissionBadge } from '../utils/dateUtils';
 import { showConfirm, showNotice } from '../utils/confirmAlert';
 
@@ -43,7 +44,9 @@ export const AssignmentDetailScreen: React.FC<Props> = ({
   const {
     currentUser,
     courses,
+    topics,
     classwork,
+    deleteClasswork,
     addClassworkComment,
     addSubmissionAttachment,
     removeSubmissionAttachment,
@@ -62,6 +65,8 @@ export const AssignmentDetailScreen: React.FC<Props> = ({
   const [addWorkOpen, setAddWorkOpen] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [teacherMenuOpen, setTeacherMenuOpen] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -188,6 +193,11 @@ export const AssignmentDetailScreen: React.FC<Props> = ({
         <Text style={styles.topBarTitle} numberOfLines={1}>
           {isTeacher ? item.title : ''}
         </Text>
+        {isTeacher && (
+          <TouchableOpacity onPress={() => setTeacherMenuOpen(true)} style={styles.iconBtn}>
+            <MaterialIcons name="more-vert" size={23} color={COLORS.textSecondary} />
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* Teacher 2-Tab Bar: Instructions | Student work */}
@@ -684,6 +694,58 @@ export const AssignmentDetailScreen: React.FC<Props> = ({
         onClose={() => setPreviewAttachment(null)}
       />
 
+      {/* Teacher 3-Dot Action Sheet (Edit / Delete) */}
+      <Modal
+        visible={teacherMenuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setTeacherMenuOpen(false)}
+      >
+        <View style={styles.actionSheetOverlay}>
+          <TouchableOpacity
+            style={styles.actionSheetBackdrop}
+            activeOpacity={1}
+            onPress={() => setTeacherMenuOpen(false)}
+          />
+          <View style={styles.actionSheetCard}>
+            <View style={styles.actionSheetHandle} />
+            <TouchableOpacity
+              style={styles.actionSheetRow}
+              onPress={() => {
+                setTeacherMenuOpen(false);
+                setEditModalOpen(true);
+              }}
+            >
+              <MaterialIcons name="edit" size={22} color={COLORS.textSecondary} />
+              <Text style={styles.actionSheetLabel}>Edit</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.actionSheetRow}
+              onPress={() => {
+                setTeacherMenuOpen(false);
+                deleteClasswork(item.id);
+                onBack();
+              }}
+            >
+              <MaterialIcons name="delete-outline" size={22} color={COLORS.googleRed} />
+              <Text style={[styles.actionSheetLabel, { color: COLORS.googleRed }]}>Delete</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {editModalOpen && (
+        <CreateClassworkModal
+          visible={editModalOpen}
+          courseId={course.id}
+          initialType={item.type}
+          topics={topics.filter((t) => t.courseId === course.id)}
+          themeColor={theme.primary}
+          editingItem={item}
+          onClose={() => setEditModalOpen(false)}
+        />
+      )}
+
       {!!toastMessage && (
         <View style={styles.toastBar} pointerEvents="none">
           <Text style={styles.toastText}>{toastMessage}</Text>
@@ -1098,5 +1160,43 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '500',
+  },
+  actionSheetOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  actionSheetBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: COLORS.scrim,
+  },
+  actionSheetCard: {
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    paddingTop: 10,
+    paddingBottom: 28,
+  },
+  actionSheetHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: COLORS.border,
+    alignSelf: 'center',
+    marginBottom: 10,
+  },
+  actionSheetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 22,
+  },
+  actionSheetLabel: {
+    fontSize: 16,
+    color: COLORS.textPrimary,
+    marginLeft: 18,
   },
 });

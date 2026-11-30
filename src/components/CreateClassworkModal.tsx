@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { Attachment, ClassworkType, Topic } from '../types/classroom';
+import { Attachment, ClassworkItem, ClassworkType, Topic } from '../types/classroom';
 import { COLORS } from '../theme/classroomTheme';
 import { useClassroom } from '../context/ClassroomContext';
 import { daysFromNowISO } from '../utils/dateUtils';
@@ -26,6 +26,7 @@ interface Props {
   initialType: ClassworkType;
   topics: Topic[];
   themeColor: string;
+  editingItem?: ClassworkItem | null;
   onClose: () => void;
 }
 
@@ -42,16 +43,42 @@ export const CreateClassworkModal: React.FC<Props> = ({
   initialType,
   topics,
   themeColor,
+  editingItem,
   onClose,
 }) => {
-  const { createClasswork } = useClassroom();
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [pointsText, setPointsText] = useState('100');
-  const [duePresetIdx, setDuePresetIdx] = useState(1);
-  const [selectedTopicId, setSelectedTopicId] = useState<string | undefined>(topics[0]?.id);
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const { createClasswork, updateClasswork } = useClassroom();
+  const [title, setTitle] = useState(editingItem?.title ?? '');
+  const [description, setDescription] = useState(editingItem?.description ?? '');
+  const [pointsText, setPointsText] = useState(
+    editingItem ? (editingItem.points !== undefined ? String(editingItem.points) : '') : '100'
+  );
+  const [duePresetIdx, setDuePresetIdx] = useState(editingItem && !editingItem.dueDate ? 0 : 1);
+  const [selectedTopicId, setSelectedTopicId] = useState<string | undefined>(
+    editingItem ? editingItem.topicId : topics[0]?.id
+  );
+  const [attachments, setAttachments] = useState<Attachment[]>(editingItem?.attachments ?? []);
   const [attachSheetOpen, setAttachSheetOpen] = useState(false);
+
+  useEffect(() => {
+    if (!visible) return;
+    if (editingItem) {
+      setTitle(editingItem.title);
+      setDescription(editingItem.description);
+      setPointsText(editingItem.points !== undefined ? String(editingItem.points) : '');
+      setDuePresetIdx(editingItem.dueDate ? 1 : 0);
+      setSelectedTopicId(editingItem.topicId);
+      setAttachments(editingItem.attachments || []);
+    } else {
+      setTitle('');
+      setDescription('');
+      setPointsText('100');
+      setDuePresetIdx(1);
+      setSelectedTopicId(topics[0]?.id);
+      setAttachments([]);
+    }
+  }, [visible, editingItem, topics]);
+
+  const effectiveType: ClassworkType = editingItem?.type ?? initialType;
 
   const reset = () => {
     setTitle('');
@@ -69,20 +96,43 @@ export const CreateClassworkModal: React.FC<Props> = ({
     const preset = DUE_PRESETS[duePresetIdx];
     const parsedPoints = parseInt(pointsText, 10);
 
+    if (editingItem) {
+      updateClasswork(editingItem.id, {
+        title,
+        description,
+        topicId: selectedTopicId,
+        points:
+          effectiveType === 'material'
+            ? undefined
+            : isNaN(parsedPoints)
+            ? undefined
+            : parsedPoints,
+        dueDate:
+          effectiveType === 'material' || preset.offset === null
+            ? undefined
+            : editingItem.dueDate && duePresetIdx === 1
+            ? editingItem.dueDate
+            : daysFromNowISO(preset.offset, 23, 59),
+        attachments,
+      });
+      onClose();
+      return;
+    }
+
     createClasswork({
       courseId,
       topicId: selectedTopicId,
-      type: initialType,
+      type: effectiveType,
       title,
       description,
       points:
-        initialType === 'material'
+        effectiveType === 'material'
           ? undefined
           : isNaN(parsedPoints)
           ? undefined
           : parsedPoints,
       dueDate:
-        initialType === 'material' || preset.offset === null
+        effectiveType === 'material' || preset.offset === null
           ? undefined
           : daysFromNowISO(preset.offset, 23, 59),
       attachments,
@@ -92,10 +142,10 @@ export const CreateClassworkModal: React.FC<Props> = ({
   };
 
   const labelMap: Record<ClassworkType, string> = {
-    assignment: 'Assignment',
-    quiz: 'Quiz assignment',
-    question: 'Question',
-    material: 'Material',
+    assignment: editingItem ? 'Edit assignment' : 'Assignment',
+    quiz: editingItem ? 'Edit quiz' : 'Quiz assignment',
+    question: editingItem ? 'Edit question' : 'Question',
+    material: editingItem ? 'Edit material' : 'Material',
   };
 
   return (
@@ -105,7 +155,7 @@ export const CreateClassworkModal: React.FC<Props> = ({
           <TouchableOpacity onPress={onClose} style={styles.iconBtn}>
             <MaterialIcons name="close" size={24} color={COLORS.textPrimary} />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>{labelMap[initialType]}</Text>
+          <Text style={styles.headerTitle}>{labelMap[effectiveType]}</Text>
           <TouchableOpacity onPress={() => setAttachSheetOpen(true)} style={styles.iconBtn}>
             <MaterialIcons name="attach-file" size={22} color={COLORS.textSecondary} />
           </TouchableOpacity>
@@ -118,7 +168,7 @@ export const CreateClassworkModal: React.FC<Props> = ({
             ]}
           >
             <Text style={styles.postBtnText}>
-              {initialType === 'material' ? 'Post' : 'Assign'}
+              {editingItem ? 'Save' : effectiveType === 'material' ? 'Post' : 'Assign'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -146,7 +196,7 @@ export const CreateClassworkModal: React.FC<Props> = ({
               textAlignVertical="top"
             />
 
-            {initialType !== 'material' && (
+            {effectiveType !== 'material' && (
               <>
                 <View style={styles.rowField}>
                   <MaterialIcons name="stars" size={20} color={COLORS.textSecondary} />

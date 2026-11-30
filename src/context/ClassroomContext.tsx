@@ -182,6 +182,18 @@ interface ClassroomContextValue {
     attachments?: Attachment[];
     questionChoices?: string[];
   }) => ClassworkItem;
+  updateClasswork: (
+    classworkId: string,
+    updates: {
+      title: string;
+      description: string;
+      topicId?: string;
+      points?: number;
+      dueDate?: string;
+      attachments: Attachment[];
+    }
+  ) => void;
+  deleteClasswork: (classworkId: string) => void;
   addClassworkComment: (classworkId: string, text: string) => void;
   answerQuestion: (classworkId: string, answer: string) => void;
 
@@ -892,6 +904,57 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [state.courses, state.currentUser, markCourseDirtyForSharedSync]
   );
 
+  const updateClasswork = useCallback(
+    (
+      classworkId: string,
+      updates: {
+        title: string;
+        description: string;
+        topicId?: string;
+        points?: number;
+        dueDate?: string;
+        attachments: Attachment[];
+      }
+    ) => {
+      setState((prev) => {
+        const target = prev.classwork.find((cw) => cw.id === classworkId);
+        if (target) markCourseDirtyForSharedSync(target.courseId);
+        return {
+          ...prev,
+          classwork: prev.classwork.map((cw) =>
+            cw.id === classworkId
+              ? {
+                  ...cw,
+                  title: updates.title.trim(),
+                  description: updates.description.trim(),
+                  topicId: updates.topicId,
+                  points: cw.type === 'material' ? undefined : updates.points,
+                  dueDate: cw.type === 'material' ? undefined : updates.dueDate,
+                  attachments: updates.attachments,
+                  updatedAt: new Date().toISOString(),
+                }
+              : cw
+          ),
+        };
+      });
+    },
+    [markCourseDirtyForSharedSync]
+  );
+
+  const deleteClasswork = useCallback(
+    (classworkId: string) => {
+      setState((prev) => {
+        const target = prev.classwork.find((cw) => cw.id === classworkId);
+        if (target) markCourseDirtyForSharedSync(target.courseId);
+        return {
+          ...prev,
+          classwork: prev.classwork.filter((cw) => cw.id !== classworkId),
+        };
+      });
+    },
+    [markCourseDirtyForSharedSync]
+  );
+
   const addClassworkComment = useCallback(
     (classworkId: string, text: string) => {
       const trimmed = text.trim();
@@ -1262,6 +1325,8 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         addAnnouncementComment,
         createTopic,
         createClasswork,
+        updateClasswork,
+        deleteClasswork,
         addClassworkComment,
         answerQuestion,
         addSubmissionAttachment,

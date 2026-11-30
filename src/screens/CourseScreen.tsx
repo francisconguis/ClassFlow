@@ -58,6 +58,7 @@ export const CourseScreen: React.FC<Props> = ({
     deleteAnnouncement,
     addAnnouncementComment,
     createTopic,
+    deleteClasswork,
   } = useClassroom();
 
   const course = courses.find((c) => c.id === courseId);
@@ -75,10 +76,12 @@ export const CourseScreen: React.FC<Props> = ({
   const [commentingAnnouncementId, setCommentingAnnouncementId] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
 
-  // Classwork filters & teacher create menu
+  // Classwork filters & teacher create/edit/delete menu
   const [topicFilter, setTopicFilter] = useState<string | null>(null);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [createType, setCreateType] = useState<ClassworkType | null>(null);
+  const [menuClasswork, setMenuClasswork] = useState<ClassworkItem | null>(null);
+  const [editingClasswork, setEditingClasswork] = useState<ClassworkItem | null>(null);
   const [topicModalOpen, setTopicModalOpen] = useState(false);
   const [newTopicName, setNewTopicName] = useState('');
 
@@ -220,6 +223,15 @@ export const CourseScreen: React.FC<Props> = ({
             <Text style={styles.commentCountText}>{cw.classComments.length}</Text>
           </View>
         )}
+        {course.role === 'teacher' && (
+          <TouchableOpacity
+            onPress={() => setMenuClasswork(cw)}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            style={styles.moreDotsBtn}
+          >
+            <MaterialIcons name="more-vert" size={22} color={COLORS.textSecondary} />
+          </TouchableOpacity>
+        )}
       </TouchableOpacity>
     );
   };
@@ -298,6 +310,15 @@ export const CourseScreen: React.FC<Props> = ({
                       </Text>
                       <Text style={styles.streamDate}>{formatShortDate(cw.createdAt)}</Text>
                     </View>
+                    {course.role === 'teacher' && (
+                      <TouchableOpacity
+                        onPress={() => setMenuClasswork(cw)}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                        style={styles.moreDotsBtn}
+                      >
+                        <MaterialIcons name="more-vert" size={22} color={COLORS.textSecondary} />
+                      </TouchableOpacity>
+                    )}
                   </View>
                 </TouchableOpacity>
               );
@@ -780,14 +801,64 @@ export const CourseScreen: React.FC<Props> = ({
         </View>
       </Modal>
 
-      {createType && (
+      {/* Classwork Item 3-Dot Menu (Edit / Delete) */}
+      <Modal
+        visible={!!menuClasswork}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuClasswork(null)}
+      >
+        <View style={styles.sheetOverlay}>
+          <TouchableOpacity
+            style={styles.backdrop}
+            activeOpacity={1}
+            onPress={() => setMenuClasswork(null)}
+          />
+          {menuClasswork && (
+            <View style={styles.createSheet}>
+              <View style={styles.handle} />
+              <Text style={styles.createSheetTitle} numberOfLines={1}>
+                {menuClasswork.title}
+              </Text>
+              <TouchableOpacity
+                style={styles.createOptionRow}
+                onPress={() => {
+                  const target = menuClasswork;
+                  setMenuClasswork(null);
+                  setEditingClasswork(target);
+                }}
+              >
+                <MaterialIcons name="edit" size={22} color={COLORS.textSecondary} />
+                <Text style={styles.createOptionLabel}>Edit</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.createOptionRow}
+                onPress={() => {
+                  const targetId = menuClasswork.id;
+                  setMenuClasswork(null);
+                  deleteClasswork(targetId);
+                }}
+              >
+                <MaterialIcons name="delete-outline" size={22} color={COLORS.googleRed} />
+                <Text style={[styles.createOptionLabel, { color: COLORS.googleRed }]}>Delete</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      </Modal>
+
+      {(createType || editingClasswork) && (
         <CreateClassworkModal
-          visible={!!createType}
+          visible={Boolean(createType || editingClasswork)}
           courseId={course.id}
-          initialType={createType}
+          initialType={editingClasswork?.type ?? createType ?? 'assignment'}
           topics={courseTopics}
           themeColor={theme.primary}
-          onClose={() => setCreateType(null)}
+          editingItem={editingClasswork}
+          onClose={() => {
+            setCreateType(null);
+            setEditingClasswork(null);
+          }}
         />
       )}
 
@@ -1038,6 +1109,10 @@ const styles = StyleSheet.create({
   commentCountText: {
     fontSize: 12,
     color: COLORS.textSecondary,
+  },
+  moreDotsBtn: {
+    padding: 6,
+    marginLeft: 4,
   },
   emptyCw: {
     alignItems: 'center',
