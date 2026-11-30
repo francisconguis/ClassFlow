@@ -20,6 +20,52 @@ import { db, uploadFileToFirebaseStorage } from '../config/firebase';
 
 const STORAGE_KEY = '@google_classroom_clone_v1';
 
+/**
+ * Prepares state for Cloud Firestore:
+ * - Removes all `undefined` values (which make Firestore setDoc throw synchronously)
+ * - Strips nested arrays (`previewData` sheets/rows) and oversized base64 `data:` URIs
+ *   so Firestore never throws "Nested arrays are not supported" or exceeds the 1MB doc limit.
+ */
+function sanitizeAttachmentForCloud(att: Attachment): Attachment {
+  const clean: Attachment = {
+    id: att.id,
+    type: att.type,
+    name: att.name,
+    addedAt: att.addedAt,
+  };
+  if (att.url) clean.url = att.url;
+  if (att.uri && (!att.uri.startsWith('data:') || att.uri.length < 40_000)) {
+    clean.uri = att.uri;
+  }
+  if (att.mimeType) clean.mimeType = att.mimeType;
+  if (att.sizeBytes !== undefined) clean.sizeBytes = att.sizeBytes;
+  if (att.docContent && att.docContent.length < 40_000) clean.docContent = att.docContent;
+  return clean;
+}
+
+function sanitizeStateForCloud(state: SeedState): SeedState {
+  const clone = JSON.parse(JSON.stringify(state)) as SeedState;
+  clone.announcements = clone.announcements.map((a) => ({
+    ...a,
+    attachments: (a.attachments || []).map(sanitizeAttachmentForCloud),
+  }));
+  clone.classwork = clone.classwork.map((cw) => {
+    const cleanSubs: Record<string, StudentSubmission> = {};
+    for (const [sid, sub] of Object.entries(cw.submissions || {})) {
+      cleanSubs[sid] = {
+        ...sub,
+        attachments: (sub.attachments || []).map(sanitizeAttachmentForCloud),
+      };
+    }
+    return {
+      ...cw,
+      attachments: (cw.attachments || []).map(sanitizeAttachmentForCloud),
+      submissions: cleanSubs,
+    };
+  });
+  return clone;
+}
+
 function uid(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -140,15 +186,48 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         unsubCloud = onSnapshot(
           userDocRef,
           (snap) => {
-            if (snap.exists() && mounted) {
-              const cloudData = snap.data() as SeedState;
-              if (cloudData && Array.isArray(cloudData.courses)) {
-                skipNextCloudWriteRef.current = true;
-                setState({
+            if (!mounted || !snap.exists() || snap.metadata.hasPendingWrites) return;
+            const cloudData = snap.data() as SeedState;
+            if (cloudData && Array.isArray(cloudData.courses)) {
+              skipNextCloudWriteRef.current = true;
+              setState((prev) => {
+                // Preserve local in-memory file URIs & previewData that were stripped for Firestore's 1MB limit
+                const localAttMap = new Map<string, Attachment>();
+                for (const cw of prev.classwork) {
+                  for (const a of cw.attachments || []) localAttMap.set(a.id, a);
+                  for (const sub of Object.values(cw.submissions || {})) {
+                    for (const a of sub.attachments || []) localAttMap.set(a.id, a);
+                  }
+                }
+                const mergeAtt = (a: Attachment): Attachment => {
+                  const local = localAttMap.get(a.id);
+                  if (!local) return a;
+                  return {
+                    ...a,
+                    uri: a.uri || local.uri,
+                    docContent: a.docContent || local.docContent,
+                    previewData: a.previewData || local.previewData,
+                  };
+                };
+                return {
                   ...cloudData,
                   currentUser: authUser,
-                });
-              }
+                  classwork: cloudData.classwork.map((cw) => {
+                    const mergedSubs: Record<string, StudentSubmission> = {};
+                    for (const [sid, sub] of Object.entries(cw.submissions || {})) {
+                      mergedSubs[sid] = {
+                        ...sub,
+                        attachments: (sub.attachments || []).map(mergeAtt),
+                      };
+                    }
+                    return {
+                      ...cw,
+                      attachments: (cw.attachments || []).map(mergeAtt),
+                      submissions: mergedSubs,
+                    };
+                  }),
+                };
+              });
             }
           },
           (err) => console.warn('Firestore snapshot error:', err)
@@ -162,23 +241,36 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, [storageKey, isCloudEnabled, authUser]);
 
-  // Persist locally & to Cloud Firestore
+  // Persist locally & to Cloud Firestore safely (never throws synchronously)
   useEffect(() => {
     if (!ready) return;
-    AsyncStorage.setItem(storageKey, JSON.stringify(state)).catch((e) =>
-      console.warn('Failed to persist classroom state:', e)
-    );
 
-    if (isCloudEnabled && db && authUser) {
-      if (skipNextCloudWriteRef.current) {
-        skipNextCloudWriteRef.current = false;
-        return;
+    (async () => {
+      try {
+        await AsyncStorage.setItem(storageKey, JSON.stringify(state));
+      } catch {
+        // If browser localStorage exceeds 5MB quota due to large base64 files, save compact copy
+        try {
+          await AsyncStorage.setItem(storageKey, JSON.stringify(sanitizeStateForCloud(state)));
+        } catch (e2) {
+          console.warn('Failed to persist classroom state locally:', e2);
+        }
       }
-      const userDocRef = doc(db, 'users', authUser.id, 'classroom', 'state');
-      setDoc(userDocRef, state, { merge: true }).catch((e) =>
-        console.warn('Failed to sync state to Firestore:', e)
-      );
-    }
+
+      if (isCloudEnabled && db && authUser) {
+        if (skipNextCloudWriteRef.current) {
+          skipNextCloudWriteRef.current = false;
+          return;
+        }
+        try {
+          const userDocRef = doc(db, 'users', authUser.id, 'classroom', 'state');
+          const cloudPayload = sanitizeStateForCloud(state);
+          await setDoc(userDocRef, cloudPayload, { merge: true });
+        } catch (e) {
+          console.warn('Failed to sync state to Firestore:', e);
+        }
+      }
+    })();
   }, [state, ready, storageKey, isCloudEnabled, authUser]);
 
   const createCourse = useCallback(
