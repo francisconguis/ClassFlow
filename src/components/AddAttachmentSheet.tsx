@@ -13,9 +13,9 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import { Attachment } from '../types/classroom';
+import { Attachment, OfficePreviewData } from '../types/classroom';
 import { COLORS } from '../theme/classroomTheme';
-import { extractOfficePreviewText, isImageFile } from '../utils/officePreview';
+import { extractOfficePreviewData, isImageFile } from '../utils/officePreview';
 
 interface Props {
   visible: boolean;
@@ -52,25 +52,26 @@ export const AddAttachmentSheet: React.FC<Props> = ({
     webFile?: File,
     mimeType?: string,
     name?: string
-  ): Promise<{ persistentUri: string; docContent?: string }> => {
+  ): Promise<{ persistentUri: string; docContent?: string; previewData?: OfficePreviewData }> => {
     try {
       const lowerName = (name || '').toLowerCase();
+      const isOfficeOrCsv = /\.(docx|pptx|xlsx|xls|csv)$/.test(lowerName) || mimeType === 'text/csv';
       const isText =
-        (mimeType && mimeType.startsWith('text/')) ||
-        /\.(txt|md|json|csv|js|ts|tsx|jsx|html|css|py|java|xml|sql)$/.test(lowerName);
-      const isOffice = /\.(docx|pptx|xlsx)$/.test(lowerName);
+        !isOfficeOrCsv &&
+        ((mimeType && mimeType.startsWith('text/')) ||
+          /\.(txt|md|json|js|ts|tsx|jsx|html|css|py|java|xml|sql)$/.test(lowerName));
 
-      // On native iOS/Android, extract text/Office preview via fetch(uri).arrayBuffer()
+      // On native iOS/Android, extract text/Office/CSV preview via fetch(uri).arrayBuffer()
       if (Platform.OS !== 'web') {
-        if (isText || isOffice) {
+        if (isText || isOfficeOrCsv) {
           const resp = await fetch(uri);
           if (isText) {
             const txt = await resp.text();
             return { persistentUri: uri, docContent: txt.slice(0, 100000) };
           }
           const buf = await resp.arrayBuffer();
-          const docContent = await extractOfficePreviewText(buf, name || '');
-          return { persistentUri: uri, docContent };
+          const previewData = await extractOfficePreviewData(buf, name || '');
+          return { persistentUri: uri, previewData };
         }
         return { persistentUri: uri };
       }
@@ -78,10 +79,12 @@ export const AddAttachmentSheet: React.FC<Props> = ({
       // On Web (Desktop, iOS Safari PWA, Android Chrome PWA)
       const blob = webFile ?? (await (await fetch(uri)).blob());
       let docContent: string | undefined;
+      let previewData: OfficePreviewData | undefined;
+
       if (isText && blob.size < 512 * 1024) {
         docContent = await blob.text();
-      } else if (isOffice && blob.size <= 10 * 1024 * 1024) {
-        docContent = await extractOfficePreviewText(blob, name || '');
+      } else if (isOfficeOrCsv && blob.size <= 15 * 1024 * 1024) {
+        previewData = await extractOfficePreviewData(blob, name || '');
       }
 
       // Convert files up to 5MB to persistent data URL so viewing & downloading still work after refresh
@@ -92,9 +95,9 @@ export const AddAttachmentSheet: React.FC<Props> = ({
           reader.onerror = reject;
           reader.readAsDataURL(blob);
         });
-        return { persistentUri: dataUrl, docContent };
+        return { persistentUri: dataUrl, docContent, previewData };
       }
-      return { persistentUri: uri, docContent };
+      return { persistentUri: uri, docContent, previewData };
     } catch {
       return { persistentUri: uri };
     }
@@ -109,7 +112,7 @@ export const AddAttachmentSheet: React.FC<Props> = ({
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const file = result.assets[0];
-        const { persistentUri, docContent } = await readFileForPreview(
+        const { persistentUri, docContent, previewData } = await readFileForPreview(
           file.uri,
           (file as any).file,
           file.mimeType,
@@ -123,6 +126,7 @@ export const AddAttachmentSheet: React.FC<Props> = ({
           mimeType: file.mimeType,
           sizeBytes: file.size,
           docContent,
+          previewData,
           addedAt: new Date().toISOString(),
         });
         resetAndClose();

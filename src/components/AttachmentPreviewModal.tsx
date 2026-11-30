@@ -20,6 +20,7 @@ import { formatFileSize } from '../utils/dateUtils';
 import { showNotice } from '../utils/confirmAlert';
 import { getOfficeKind, isImageFile, isPdfFile } from '../utils/officePreview';
 import { PdfCanvasViewer } from './PdfCanvasViewer';
+import { OfficePreviewViewer } from './OfficePreviewViewer';
 
 interface Props {
   attachment: Attachment | null;
@@ -224,29 +225,10 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
           )}
         </View>
 
-        {/* Desktop Web: Embedded Office Online or PDF iframe */}
-        {officeEmbedUrl && Platform.OS === 'web' && !isMobileWeb ? (
-          <View style={styles.pdfWrapper}>
-            {/* @ts-ignore: iframe is valid in react-native-web */}
-            <iframe
-              src={officeEmbedUrl}
-              title={attachment.name}
-              style={{
-                width: '100%',
-                height: '100%',
-                border: 'none',
-                backgroundColor: '#F1F3F4',
-              }}
-            />
-            <View style={styles.pdfFooterBar}>
-              <TouchableOpacity style={styles.primaryBtnRow} onPress={handleDownload}>
-                <MaterialIcons name="download" size={18} color="#FFFFFF" />
-                <Text style={styles.primaryBtnText}>
-                  Download {attachment.name.split('.').pop()?.toUpperCase()}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
+        {/* Universal Cross-Platform Viewers (identical on iOS, Android & Desktop) */}
+        {(attachment.previewData ||
+          (officeKind && /\.(docx|pptx|xlsx|xls|csv)$/i.test(attachment.name))) ? (
+          <OfficePreviewViewer attachment={attachment} onDownload={handleDownload} />
         ) : isPdf && effectiveWebUrl && Platform.OS === 'web' ? (
           <PdfCanvasViewer
             url={effectiveWebUrl}

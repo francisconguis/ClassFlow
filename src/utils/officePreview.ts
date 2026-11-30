@@ -1,4 +1,11 @@
 import JSZip from 'jszip';
+import * as XLSX from 'xlsx';
+import {
+  DocPreviewBlock,
+  OfficePreviewData,
+  SheetPreviewItem,
+  SlidePreviewItem,
+} from '../types/classroom';
 
 export function isImageFile(name?: string, mimeType?: string): boolean {
   if (mimeType && mimeType.startsWith('image/')) return true;
@@ -35,7 +42,8 @@ export function getOfficeKind(
   if (
     /\.(xlsx?|csv)$/.test(lower) ||
     mime.includes('spreadsheetml') ||
-    mime.includes('ms-excel')
+    mime.includes('ms-excel') ||
+    mime === 'text/csv'
   ) {
     return 'sheets';
   }
@@ -51,30 +59,53 @@ function decodeXmlEntities(str: string): string {
     .replace(/&apos;/g, "'");
 }
 
+async function toArrayBuffer(input: Blob | ArrayBuffer | Uint8Array): Promise<ArrayBuffer> {
+  if (input instanceof ArrayBuffer) return input;
+  if (input instanceof Uint8Array) {
+    return input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength) as ArrayBuffer;
+  }
+  return await input.arrayBuffer();
+}
+
 /**
- * Extracts readable preview text from .docx, .pptx, or .xlsx files entirely client-side.
+ * Extracts structured Google Classroom-style preview data for:
+ * - PowerPoint (.pptx) -> slide-by-slide title & bullets
+ * - Excel & CSV (.xlsx, .xls, .csv) -> multi-sheet 2D grid rows
+ * - Word (.docx) -> headings & formatted paragraphs
+ * Runs 100% client-side identically on iOS, Android, and Desktop Web.
  */
-export async function extractOfficePreviewText(
+export async function extractOfficePreviewData(
   input: Blob | ArrayBuffer | Uint8Array,
   filename: string
-): Promise<string | undefined> {
+): Promise<OfficePreviewData | undefined> {
   const lower = filename.toLowerCase();
+
   try {
-    if (lower.endsWith('.docx')) {
-      const zip = await JSZip.loadAsync(input);
-      const docXml = await zip.file('word/document.xml')?.async('string');
-      if (!docXml) return undefined;
-      // Split by paragraphs (<w:p ...>) and extract all <w:t> text runs
-      const paragraphs = docXml.split(/<w:p[\s>]/);
-      const lines: string[] = [];
-      for (const p of paragraphs) {
-        const matches = [...p.matchAll(/<w:t[^>]*>([\s\S]*?)<\/w:t>/g)];
-        const text = matches.map((m) => decodeXmlEntities(m[1])).join('').trim();
-        if (text) lines.push(text);
+    // 1. Excel (.xlsx, .xls) & CSV (.csv) via SheetJS
+    if (/\.(xlsx|xls|csv)$/.test(lower)) {
+      const buf = await toArrayBuffer(input);
+      const workbook = XLSX.read(buf, { type: 'array' });
+      const sheets: SheetPreviewItem[] = workbook.SheetNames.slice(0, 10).map((sheetName) => {
+        const ws = workbook.Sheets[sheetName];
+        const rawRows = XLSX.utils.sheet_to_json<any[]>(ws, {
+          header: 1,
+          defval: '',
+          blankrows: false,
+        });
+        const rows = rawRows.slice(0, 200).map((r) =>
+          (Array.isArray(r) ? r : [r]).slice(0, 26).map((cell) =>
+            cell === null || cell === undefined ? '' : String(cell)
+          )
+        );
+        return { name: sheetName, rows };
+      });
+      if (sheets.length > 0) {
+        return { kind: 'spreadsheet', sheets };
       }
-      return lines.length > 0 ? lines.join('\n\n') : undefined;
+      return undefined;
     }
 
+    // 2. PowerPoint (.pptx) -> Slide cards
     if (lower.endsWith('.pptx')) {
       const zip = await JSZip.loadAsync(input);
       const slideNames = Object.keys(zip.files)
@@ -85,33 +116,53 @@ export async function extractOfficePreviewText(
           return na - nb;
         });
 
-      const slideBlocks: string[] = [];
+      const slides: SlidePreviewItem[] = [];
       for (let i = 0; i < slideNames.length; i++) {
         const xml = await zip.file(slideNames[i])?.async('string');
         if (!xml) continue;
-        const matches = [...xml.matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g)];
-        const text = matches
-          .map((m) => decodeXmlEntities(m[1]).trim())
-          .filter(Boolean)
-          .join('\n');
-        slideBlocks.push(`── Slide ${i + 1} ──\n${text || '(Visual / image slide)'}`);
+
+        // Extract paragraphs (<a:p>) so bullet lines stay cleanly separated
+        const pBlocks = xml.split(/<a:p[\s>]/);
+        const lines: string[] = [];
+        for (const p of pBlocks) {
+          const matches = [...p.matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g)];
+          const text = matches.map((m) => decodeXmlEntities(m[1])).join('').trim();
+          if (text) lines.push(text);
+        }
+
+        const title = lines[0] || `Slide ${i + 1}`;
+        const bullets = lines.slice(1);
+        slides.push({ index: i + 1, title, bullets });
       }
-      return slideBlocks.length > 0 ? slideBlocks.join('\n\n') : undefined;
+
+      if (slides.length > 0) {
+        return { kind: 'slides', slides };
+      }
+      return undefined;
     }
 
-    if (lower.endsWith('.xlsx')) {
+    // 3. Word (.docx) -> Headings & paragraphs
+    if (lower.endsWith('.docx')) {
       const zip = await JSZip.loadAsync(input);
-      const sharedXml = await zip.file('xl/sharedStrings.xml')?.async('string');
-      if (!sharedXml) return undefined;
-      const matches = [...sharedXml.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)];
-      const cells = matches
-        .map((m) => decodeXmlEntities(m[1]).trim())
-        .filter(Boolean)
-        .slice(0, 200);
-      return cells.length > 0 ? cells.join('  •  ') : undefined;
+      const docXml = await zip.file('word/document.xml')?.async('string');
+      if (!docXml) return undefined;
+
+      const paragraphs = docXml.split(/<w:p[\s>]/);
+      const blocks: DocPreviewBlock[] = [];
+      for (const p of paragraphs) {
+        const matches = [...p.matchAll(/<w:t[^>]*>([\s\S]*?)<\/w:t>/g)];
+        const text = matches.map((m) => decodeXmlEntities(m[1])).join('').trim();
+        if (!text) continue;
+        const isHeading = /<w:pStyle[^>]+w:val="Heading/i.test(p) || /<w:pStyle[^>]+w:val="Title"/i.test(p);
+        blocks.push({ type: isHeading ? 'heading' : 'paragraph', text });
+      }
+      if (blocks.length > 0) {
+        return { kind: 'document', blocks };
+      }
+      return undefined;
     }
-  } catch {
-    return undefined;
+  } catch (err) {
+    console.warn('Office preview extraction failed:', err);
   }
   return undefined;
 }

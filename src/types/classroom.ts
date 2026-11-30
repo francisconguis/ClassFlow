@@ -10,6 +10,27 @@ export interface User {
 
 export type AttachmentType = 'file' | 'image' | 'link' | 'doc';
 
+export interface SlidePreviewItem {
+  index: number;
+  title: string;
+  bullets: string[];
+}
+
+export interface SheetPreviewItem {
+  name: string;
+  rows: string[][];
+}
+
+export interface DocPreviewBlock {
+  type: 'heading' | 'paragraph';
+  text: string;
+}
+
+export type OfficePreviewData =
+  | { kind: 'slides'; slides: SlidePreviewItem[] }
+  | { kind: 'spreadsheet'; sheets: SheetPreviewItem[] }
+  | { kind: 'document'; blocks: DocPreviewBlock[] };
+
 export interface Attachment {
   id: string;
   type: AttachmentType;
@@ -19,6 +40,7 @@ export interface Attachment {
   mimeType?: string;
   sizeBytes?: number;
   docContent?: string;
+  previewData?: OfficePreviewData;
   addedAt: string;
 }
 
