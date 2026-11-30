@@ -233,6 +233,21 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, []);
 
+  const sendCloudNotification = useCallback(
+    async (recipientUid: string, notif: NotificationItem) => {
+      if (!isCloudEnabled || !db || !recipientUid || recipientUid === authUser?.id) return;
+      try {
+        await setDoc(
+          doc(db, 'user_notifications', recipientUid, 'items', notif.id),
+          JSON.parse(JSON.stringify(notif))
+        );
+      } catch (e) {
+        console.warn('Failed to send cloud notification:', e);
+      }
+    },
+    [isCloudEnabled, authUser?.id]
+  );
+
   // Keep currentUser synced with authenticated Google or Demo user
   useEffect(() => {
     if (!authUser) return;
@@ -247,6 +262,7 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     let mounted = true;
     let unsubCloud: (() => void) | undefined;
     let unsubShared: (() => void) | undefined;
+    let unsubNotifs: (() => void) | undefined;
 
     (async () => {
       try {
@@ -430,6 +446,35 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           },
           (err) => console.warn('Shared courses snapshot error:', err)
         );
+
+        // Subscribe to real-time cross-account notifications for this user
+        const notifsCol = collection(db, 'user_notifications', authUser.id, 'items');
+        unsubNotifs = onSnapshot(
+          notifsCol,
+          (snapshot) => {
+            if (!mounted) return;
+            const cloudNotifs: NotificationItem[] = [];
+            snapshot.forEach((docSnap) => {
+              const item = docSnap.data() as NotificationItem;
+              if (item && item.id) cloudNotifs.push(item);
+            });
+            if (cloudNotifs.length === 0) return;
+
+            skipNextCloudWriteRef.current = true;
+            setState((prev) => {
+              const cloudIds = new Set(cloudNotifs.map((n) => n.id));
+              const merged = [
+                ...cloudNotifs,
+                ...prev.notifications.filter((n) => !cloudIds.has(n.id)),
+              ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+              return {
+                ...prev,
+                notifications: merged,
+              };
+            });
+          },
+          (err) => console.warn('Cloud notifications snapshot error:', err)
+        );
       }
     })();
 
@@ -437,6 +482,7 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       mounted = false;
       if (unsubCloud) unsubCloud();
       if (unsubShared) unsubShared();
+      if (unsubNotifs) unsubNotifs();
     };
   }, [storageKey, isCloudEnabled, authUser]);
 
@@ -764,12 +810,33 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (isCloudEnabled && attachments.length > 0) {
         attachments.forEach((att) => uploadSharedAttachmentToFirestore(att));
       }
+      // Notify other class members about the new announcement
+      const targetCourse = state.courses.find((c) => c.id === courseId);
+      if (isCloudEnabled && targetCourse) {
+        const recipients = [
+          ...(targetCourse.teachers || []),
+          ...(targetCourse.students || []),
+        ].filter((u) => u.id !== state.currentUser.id);
+        recipients.forEach((u) => {
+          sendCloudNotification(u.id, {
+            id: uid('notif'),
+            title: `New announcement in ${targetCourse.name}`,
+            body: `${state.currentUser.name}: ${trimmed || 'Shared an attachment'}`,
+            courseId: targetCourse.id,
+            courseName: targetCourse.name,
+            courseTheme: targetCourse.theme,
+            createdAt: new Date().toISOString(),
+            read: false,
+            kind: 'announcement',
+          });
+        });
+      }
       setState((prev) => ({
         ...prev,
         announcements: [newAnn, ...prev.announcements],
       }));
     },
-    [state.currentUser, isCloudEnabled, markCourseDirtyForSharedSync]
+    [state.currentUser, state.courses, isCloudEnabled, markCourseDirtyForSharedSync, sendCloudNotification]
   );
 
   const deleteAnnouncement = useCallback(
@@ -898,6 +965,27 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         : null;
 
       markCourseDirtyForSharedSync(input.courseId);
+      // Send live in-app notification to all enrolled students (and co-teachers) in this class
+      if (isCloudEnabled && course) {
+        const recipients = [
+          ...(course.students || []),
+          ...(course.teachers || []),
+        ].filter((u) => u.id !== state.currentUser.id);
+        recipients.forEach((u) => {
+          sendCloudNotification(u.id, {
+            id: uid('notif'),
+            title: `New ${input.type}: "${newItem.title}"`,
+            body: `${state.currentUser.name} posted a new ${input.type} in ${course.name} that needs your attention.`,
+            courseId: course.id,
+            courseName: course.name,
+            courseTheme: course.theme,
+            classworkId: newItem.id,
+            createdAt: new Date().toISOString(),
+            read: false,
+            kind: 'assignment',
+          });
+        });
+      }
       if (isCloudEnabled && input.attachments && input.attachments.length > 0) {
         input.attachments.forEach((att) => {
           uploadSharedAttachmentToFirestore(att).then((cloudUrl) => {
@@ -926,7 +1014,7 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }));
       return newItem;
     },
-    [state.courses, state.currentUser, isCloudEnabled, markCourseDirtyForSharedSync]
+    [state.courses, state.currentUser, isCloudEnabled, markCourseDirtyForSharedSync, sendCloudNotification]
   );
 
   const updateClasswork = useCallback(
@@ -1188,7 +1276,28 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     (classworkId: string) => {
       setState((prev) => {
         const target = prev.classwork.find((cw) => cw.id === classworkId);
-        if (target) markCourseDirtyForSharedSync(target.courseId);
+        if (target) {
+          markCourseDirtyForSharedSync(target.courseId);
+          const targetCourse = prev.courses.find((c) => c.id === target.courseId);
+          if (isCloudEnabled && targetCourse) {
+            (targetCourse.teachers || [])
+              .filter((t) => t.id !== prev.currentUser.id)
+              .forEach((teacher) => {
+                sendCloudNotification(teacher.id, {
+                  id: uid('notif'),
+                  title: `${prev.currentUser.name} turned in "${target.title}"`,
+                  body: `Submitted in ${targetCourse.name} — ready for review.`,
+                  courseId: targetCourse.id,
+                  courseName: targetCourse.name,
+                  courseTheme: targetCourse.theme,
+                  classworkId: target.id,
+                  createdAt: new Date().toISOString(),
+                  read: false,
+                  kind: 'submission',
+                });
+              });
+          }
+        }
         return {
           ...prev,
           classwork: prev.classwork.map((cw) => {
@@ -1210,7 +1319,7 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         };
       });
     },
-    [markCourseDirtyForSharedSync]
+    [isCloudEnabled, markCourseDirtyForSharedSync, sendCloudNotification]
   );
 
   const unsubmitWork = useCallback(
@@ -1297,6 +1406,23 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           : undefined;
         const studentSub = cwTarget?.submissions[studentId];
 
+        if (isCloudEnabled && cwTarget && course) {
+          sendCloudNotification(studentId, {
+            id: uid('notif'),
+            title: `Graded: "${cwTarget.title}"`,
+            body: `${prev.currentUser.name} returned your work — ${grade}${
+              cwTarget.points ? `/${cwTarget.points}` : ''
+            }`,
+            courseId: course.id,
+            courseName: course.name,
+            courseTheme: course.theme,
+            classworkId: cwTarget.id,
+            createdAt: new Date().toISOString(),
+            read: false,
+            kind: 'grade',
+          });
+        }
+
         const notif: NotificationItem | null =
           cwTarget && course && studentSub
             ? {
@@ -1339,21 +1465,44 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     []
   );
 
-  const markNotificationRead = useCallback((notificationId: string) => {
-    setState((prev) => ({
-      ...prev,
-      notifications: prev.notifications.map((n) =>
-        n.id === notificationId ? { ...n, read: true } : n
-      ),
-    }));
-  }, []);
+  const markNotificationRead = useCallback(
+    (notificationId: string) => {
+      setState((prev) => ({
+        ...prev,
+        notifications: prev.notifications.map((n) =>
+          n.id === notificationId ? { ...n, read: true } : n
+        ),
+      }));
+      if (isCloudEnabled && db && authUser) {
+        setDoc(
+          doc(db, 'user_notifications', authUser.id, 'items', notificationId),
+          { read: true },
+          { merge: true }
+        ).catch(() => {});
+      }
+    },
+    [isCloudEnabled, authUser]
+  );
 
   const markAllNotificationsRead = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      notifications: prev.notifications.map((n) => ({ ...n, read: true })),
-    }));
-  }, []);
+    setState((prev) => {
+      if (isCloudEnabled && db && authUser) {
+        prev.notifications
+          .filter((n) => !n.read)
+          .forEach((n) => {
+            setDoc(
+              doc(db!, 'user_notifications', authUser.id, 'items', n.id),
+              { read: true },
+              { merge: true }
+            ).catch(() => {});
+          });
+      }
+      return {
+        ...prev,
+        notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+      };
+    });
+  }, [isCloudEnabled, authUser]);
 
   const resetDemoData = useCallback(async () => {
     const fresh = createInitialSeedState();

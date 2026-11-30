@@ -35,6 +35,7 @@ export const HomeScreen: React.FC<Props> = ({ onOpenDrawer, onNavigate }) => {
     currentUser,
     courses,
     classwork,
+    unreadNotificationCount,
     archiveCourse,
     unenrollCourse,
     resetDemoData,
@@ -121,6 +122,24 @@ export const HomeScreen: React.FC<Props> = ({ onOpenDrawer, onNavigate }) => {
           <Text style={styles.brandPrimary}>Class</Text>
           <Text style={styles.brandSecondary}>Flow</Text>
         </View>
+        <TouchableOpacity
+          onPress={() => onNavigate({ name: 'notifications' })}
+          style={styles.bellBtn}
+          accessibilityLabel="Notifications"
+        >
+          <MaterialIcons
+            name={unreadNotificationCount > 0 ? 'notifications' : 'notifications-none'}
+            size={24}
+            color={unreadNotificationCount > 0 ? COLORS.googleBlue : COLORS.textSecondary}
+          />
+          {unreadNotificationCount > 0 && (
+            <View style={styles.bellBadge}>
+              <Text style={styles.bellBadgeText}>
+                {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
+              </Text>
+            </View>
+          )}
+        </TouchableOpacity>
         <TouchableOpacity onPress={() => setAccountModalOpen(true)} style={styles.avatarBtn}>
           <Avatar name={currentUser.name} color={currentUser.avatarColor} size={32} />
         </TouchableOpacity>
@@ -438,6 +457,28 @@ const styles = StyleSheet.create({
   avatarBtn: {
     padding: 6,
     marginRight: 4,
+  },
+  bellBtn: {
+    padding: 8,
+    marginRight: 2,
+    position: 'relative',
+  },
+  bellBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: COLORS.googleRed,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  bellBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
   },
   scrollContent: {
     padding: 12,
