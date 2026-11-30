@@ -25,6 +25,7 @@ import { createInitialSeedState, SeedState } from '../data/seedData';
 import { isPastDue } from '../utils/dateUtils';
 import { useAuth } from './AuthContext';
 import { db, uploadFileToFirebaseStorage } from '../config/firebase';
+import { uploadSharedAttachmentToFirestore } from '../utils/sharedFileStore';
 
 const STORAGE_KEY = '@google_classroom_clone_v1';
 
@@ -760,12 +761,15 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         createdAt: new Date().toISOString(),
       };
       markCourseDirtyForSharedSync(courseId);
+      if (isCloudEnabled && attachments.length > 0) {
+        attachments.forEach((att) => uploadSharedAttachmentToFirestore(att));
+      }
       setState((prev) => ({
         ...prev,
         announcements: [newAnn, ...prev.announcements],
       }));
     },
-    [state.currentUser, markCourseDirtyForSharedSync]
+    [state.currentUser, isCloudEnabled, markCourseDirtyForSharedSync]
   );
 
   const deleteAnnouncement = useCallback(
@@ -894,6 +898,9 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         : null;
 
       markCourseDirtyForSharedSync(input.courseId);
+      if (isCloudEnabled && input.attachments && input.attachments.length > 0) {
+        input.attachments.forEach((att) => uploadSharedAttachmentToFirestore(att));
+      }
       setState((prev) => ({
         ...prev,
         classwork: [newItem, ...prev.classwork],
@@ -901,7 +908,7 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }));
       return newItem;
     },
-    [state.courses, state.currentUser, markCourseDirtyForSharedSync]
+    [state.courses, state.currentUser, isCloudEnabled, markCourseDirtyForSharedSync]
   );
 
   const updateClasswork = useCallback(
@@ -916,6 +923,9 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         attachments: Attachment[];
       }
     ) => {
+      if (isCloudEnabled && updates.attachments.length > 0) {
+        updates.attachments.forEach((att) => uploadSharedAttachmentToFirestore(att));
+      }
       setState((prev) => {
         const target = prev.classwork.find((cw) => cw.id === classworkId);
         if (target) markCourseDirtyForSharedSync(target.courseId);
@@ -1066,7 +1076,12 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         };
       });
 
-      // If signed into Firebase, upload local file/photo to Firebase Storage in background
+      // Upload file payload & previewData to Firestore shared_files so teachers/students can preview & download it
+      if (isCloudEnabled) {
+        uploadSharedAttachmentToFirestore(attachment);
+      }
+
+      // Also attempt Firebase Storage upload if enabled
       if (isCloudEnabled && attachment.uri && authUser) {
         const path = `submissions/${authUser.id}/${classworkId}/${attachment.id}_${attachment.name}`;
         uploadFileToFirebaseStorage(attachment.uri, path).then((cloudUrl) => {

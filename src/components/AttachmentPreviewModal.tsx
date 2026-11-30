@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Linking,
   Modal,
@@ -19,6 +20,7 @@ import { COLORS } from '../theme/classroomTheme';
 import { formatFileSize } from '../utils/dateUtils';
 import { showNotice } from '../utils/confirmAlert';
 import { getOfficeKind, isImageFile, isPdfFile } from '../utils/officePreview';
+import { fetchSharedAttachmentFromFirestore } from '../utils/sharedFileStore';
 import { PdfCanvasViewer } from './PdfCanvasViewer';
 import { OfficePreviewViewer } from './OfficePreviewViewer';
 
@@ -32,7 +34,45 @@ function detectMobileWeb(): boolean {
   return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
 }
 
-export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose }) => {
+export const AttachmentPreviewModal: React.FC<Props> = ({ attachment: rawAttachment, onClose }) => {
+  const [hydratedAttachment, setHydratedAttachment] = useState<Attachment | null>(rawAttachment);
+  const [hydrating, setHydrating] = useState(false);
+
+  // Hydrate full file bytes & previewData from Firestore `shared_files` when opened by another user
+  useEffect(() => {
+    if (!rawAttachment) {
+      setHydratedAttachment(null);
+      setHydrating(false);
+      return;
+    }
+    setHydratedAttachment(rawAttachment);
+
+    const needsCloudFetch =
+      rawAttachment.type !== 'link' &&
+      !rawAttachment.url &&
+      (!rawAttachment.uri || (!rawAttachment.previewData && !rawAttachment.docContent && !isImageFile(rawAttachment.name, rawAttachment.mimeType) && !isPdfFile(rawAttachment.name, rawAttachment.mimeType)));
+
+    if (!needsCloudFetch) {
+      setHydrating(false);
+      return;
+    }
+
+    let cancelled = false;
+    setHydrating(true);
+    fetchSharedAttachmentFromFirestore(rawAttachment)
+      .then((full) => {
+        if (!cancelled) setHydratedAttachment(full);
+      })
+      .finally(() => {
+        if (!cancelled) setHydrating(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [rawAttachment]);
+
+  const attachment = hydratedAttachment;
   const fileSource = attachment?.url || attachment?.uri || '';
   const [webBlobUrl, setWebBlobUrl] = useState<string | null>(null);
   const isMobileWeb = useMemo(() => detectMobileWeb(), []);
@@ -225,8 +265,13 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment, onClose })
           )}
         </View>
 
-        {/* Full Microsoft PowerPoint / Office Online Viewer when hosted on HTTPS (Firebase Storage) */}
-        {officeEmbedUrl && Platform.OS === 'web' ? (
+        {/* Loading shared file from Firestore for other accounts */}
+        {hydrating ? (
+          <View style={styles.hydratingBox}>
+            <ActivityIndicator size="large" color={COLORS.googleBlue} />
+            <Text style={styles.hydratingText}>Loading file preview...</Text>
+          </View>
+        ) : officeEmbedUrl && Platform.OS === 'web' ? (
           <View style={styles.pdfWrapper}>
             {/* @ts-ignore: iframe is valid in react-native-web */}
             <iframe
@@ -377,6 +422,17 @@ const styles = StyleSheet.create({
   },
   pdfWrapper: {
     flex: 1,
+  },
+  hydratingBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 32,
+  },
+  hydratingText: {
+    marginTop: 12,
+    fontSize: 14,
+    color: COLORS.textSecondary,
   },
   pdfFooterBar: {
     flexDirection: 'row',
