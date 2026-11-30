@@ -151,6 +151,8 @@ interface ClassroomContextValue {
   announcements: Announcement[];
   notifications: NotificationItem[];
   unreadNotificationCount: number;
+  liveAlert: NotificationItem | null;
+  dismissLiveAlert: () => void;
 
   // Course actions
   createCourse: (input: {
@@ -220,6 +222,9 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const { user: authUser, isCloudEnabled } = useAuth();
   const [state, setState] = useState<SeedState>(() => createInitialSeedState());
   const [ready, setReady] = useState(false);
+  const [liveAlert, setLiveAlert] = useState<NotificationItem | null>(null);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const initialNotifsLoadedRef = useRef(false);
   const skipNextCloudWriteRef = useRef(false);
   const sharedCourseIdsRef = useRef<Set<string>>(new Set());
   const dirtySharedCourseIdsRef = useRef<Set<string>>(new Set());
@@ -458,6 +463,21 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               const item = docSnap.data() as NotificationItem;
               if (item && item.id) cloudNotifs.push(item);
             });
+
+            if (!initialNotifsLoadedRef.current) {
+              cloudNotifs.forEach((n) => seenNotifIdsRef.current.add(n.id));
+              initialNotifsLoadedRef.current = true;
+            } else {
+              // Trigger real-time in-app alert banner for newly arrived unread notifications!
+              const brandNew = cloudNotifs
+                .filter((n) => !n.read && !seenNotifIdsRef.current.has(n.id))
+                .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+              brandNew.forEach((n) => seenNotifIdsRef.current.add(n.id));
+              if (brandNew.length > 0) {
+                setLiveAlert(brandNew[0]);
+              }
+            }
+
             if (cloudNotifs.length === 0) return;
 
             skipNextCloudWriteRef.current = true;
@@ -949,42 +969,46 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         studentAnswers: input.type === 'question' ? {} : undefined,
       };
 
-      const notif: NotificationItem | null = course
-        ? {
-            id: uid('notif'),
-            title: `Posted ${input.type}: "${newItem.title}"`,
-            body: `You created a new ${input.type} in ${course.name}.`,
-            courseId: course.id,
-            courseName: course.name,
-            courseTheme: course.theme,
-            classworkId: newItem.id,
-            createdAt: new Date().toISOString(),
-            read: false,
-            kind: 'assignment',
-          }
-        : null;
-
       markCourseDirtyForSharedSync(input.courseId);
-      // Send live in-app notification to all enrolled students (and co-teachers) in this class
-      if (isCloudEnabled && course) {
-        const recipients = [
-          ...(course.students || []),
-          ...(course.teachers || []),
-        ].filter((u) => u.id !== state.currentUser.id);
-        recipients.forEach((u) => {
-          sendCloudNotification(u.id, {
-            id: uid('notif'),
-            title: `New ${input.type}: "${newItem.title}"`,
-            body: `${state.currentUser.name} posted a new ${input.type} in ${course.name} that needs your attention.`,
-            courseId: course.id,
-            courseName: course.name,
-            courseTheme: course.theme,
-            classworkId: newItem.id,
-            createdAt: new Date().toISOString(),
-            read: false,
-            kind: 'assignment',
-          });
-        });
+      // Send live in-app notification ONLY to enrolled students (never to the teacher who posted it)
+      if (isCloudEnabled && db && course && authUser) {
+        const localStudentIds = (course.students || [])
+          .map((u) => u.id)
+          .filter((id) => id && id !== authUser.id);
+
+        (async () => {
+          const recipientSet = new Set<string>(localStudentIds);
+          try {
+            // Also fetch latest memberIds from shared_courses so recently-joined students always get notified
+            const sharedSnap = await getDoc(doc(db!, 'shared_courses', course.id));
+            if (sharedSnap.exists()) {
+              const shared = sharedSnap.data() as SharedCourseDoc;
+              const teacherIds = new Set((shared.course?.teachers || []).map((t) => t.id));
+              for (const mid of shared.memberIds || []) {
+                if (mid && mid !== authUser.id && !teacherIds.has(mid)) {
+                  recipientSet.add(mid);
+                }
+              }
+            }
+          } catch {
+            // fall back to localStudentIds
+          }
+
+          for (const recipientId of recipientSet) {
+            await sendCloudNotification(recipientId, {
+              id: uid('notif'),
+              title: `New ${input.type}: "${newItem.title}"`,
+              body: `${state.currentUser.name} posted a new ${input.type} in ${course.name} that needs your attention.`,
+              courseId: course.id,
+              courseName: course.name,
+              courseTheme: course.theme,
+              classworkId: newItem.id,
+              createdAt: new Date().toISOString(),
+              read: false,
+              kind: 'assignment',
+            });
+          }
+        })();
       }
       if (isCloudEnabled && input.attachments && input.attachments.length > 0) {
         input.attachments.forEach((att) => {
@@ -1010,11 +1034,10 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setState((prev) => ({
         ...prev,
         classwork: [newItem, ...prev.classwork],
-        notifications: notif ? [notif, ...prev.notifications] : prev.notifications,
       }));
       return newItem;
     },
-    [state.courses, state.currentUser, isCloudEnabled, markCourseDirtyForSharedSync, sendCloudNotification]
+    [state.courses, state.currentUser, isCloudEnabled, authUser, markCourseDirtyForSharedSync, sendCloudNotification]
   );
 
   const updateClasswork = useCallback(
@@ -1510,6 +1533,8 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
   }, []);
 
+  const dismissLiveAlert = useCallback(() => setLiveAlert(null), []);
+
   const unreadNotificationCount = state.notifications.filter((n) => !n.read).length;
 
   return (
@@ -1523,6 +1548,8 @@ export const ClassroomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         announcements: state.announcements,
         notifications: state.notifications,
         unreadNotificationCount,
+        liveAlert,
+        dismissLiveAlert,
         createCourse,
         joinCourse,
         archiveCourse,

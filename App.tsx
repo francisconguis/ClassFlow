@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { ClassroomProvider } from './src/context/ClassroomContext';
+import { MaterialIcons } from '@expo/vector-icons';
+import { ClassroomProvider, useClassroom } from './src/context/ClassroomContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { SignInScreen } from './src/screens/SignInScreen';
 import { AppScreen } from './src/types/classroom';
@@ -31,8 +32,16 @@ const TOP_LEVEL_SCREENS = new Set([
 ]);
 
 function MainNavigator() {
+  const { liveAlert, dismissLiveAlert, markNotificationRead } = useClassroom();
   const [stack, setStack] = useState<AppScreen[]>([{ name: 'home' }]);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // Auto-dismiss live notification banner after 6 seconds
+  useEffect(() => {
+    if (!liveAlert) return;
+    const t = setTimeout(() => dismissLiveAlert(), 6000);
+    return () => clearTimeout(t);
+  }, [liveAlert, dismissLiveAlert]);
 
   const current = stack[stack.length - 1];
 
@@ -127,6 +136,46 @@ function MainNavigator() {
         onClose={() => setDrawerOpen(false)}
         onNavigate={navigate}
       />
+
+      {/* Real-Time In-App Notification Alert Banner */}
+      {liveAlert && (
+        <TouchableOpacity
+          activeOpacity={0.92}
+          style={styles.liveBanner}
+          onPress={() => {
+            const target = liveAlert;
+            markNotificationRead(target.id);
+            dismissLiveAlert();
+            if (target.classworkId) {
+              navigate({
+                name: 'assignment',
+                courseId: target.courseId,
+                classworkId: target.classworkId,
+              });
+            } else {
+              navigate({ name: 'course', courseId: target.courseId });
+            }
+          }}
+        >
+          <View style={styles.liveBannerIcon}>
+            <MaterialIcons name="notifications-active" size={20} color="#FFFFFF" />
+          </View>
+          <View style={{ flex: 1, marginHorizontal: 10 }}>
+            <Text style={styles.liveBannerTitle} numberOfLines={1}>
+              {liveAlert.title}
+            </Text>
+            <Text style={styles.liveBannerBody} numberOfLines={2}>
+              {liveAlert.body}
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={dismissLiveAlert}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <MaterialIcons name="close" size={18} color="#DADCE0" />
+          </TouchableOpacity>
+        </TouchableOpacity>
+      )}
     </View>
   );
 }
@@ -226,5 +275,41 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '600',
     fontSize: 14,
+  },
+  liveBanner: {
+    position: 'absolute',
+    top: 48,
+    left: 14,
+    right: 14,
+    backgroundColor: '#202124',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    elevation: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.28,
+    shadowRadius: 8,
+    zIndex: 999,
+  },
+  liveBannerIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: COLORS.googleBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveBannerTitle: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  liveBannerBody: {
+    color: '#E8EAED',
+    fontSize: 12,
+    marginTop: 2,
   },
 });
