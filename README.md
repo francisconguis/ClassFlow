@@ -6,13 +6,14 @@
 
 <p align="center">
   <strong>A modern, cross-platform Learning Management System (LMS) for iOS, Android, and Web.</strong><br />
-  Built with React Native (Expo), TypeScript, and Firebase — installable directly on your phone as a PWA or standalone app.
+  Built with React Native (Expo), TypeScript, Firebase, and Cloudinary — installable directly on your phone as a PWA or standalone app.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Expo-SDK%2058-000020?style=for-the-badge&logo=expo" alt="Expo SDK 58" />
   <img src="https://img.shields.io/badge/React%20Native-TypeScript-1A73E8?style=for-the-badge&logo=react" alt="React Native TypeScript" />
   <img src="https://img.shields.io/badge/Firebase-Auth%20%26%20Firestore-FFCA28?style=for-the-badge&logo=firebase&logoColor=black" alt="Firebase" />
+  <img src="https://img.shields.io/badge/Cloudinary-File%20Storage-3448C5?style=for-the-badge&logo=cloudinary" alt="Cloudinary" />
   <img src="https://img.shields.io/badge/Hosted%20on-Vercel-000000?style=for-the-badge&logo=vercel" alt="Vercel" />
 </p>
 
@@ -20,48 +21,43 @@
 
 ## Try ClassFlow Live
 
-> **Open the live web app directly in your browser or install it on your phone:**
+> **Open the live app directly in your browser or install it on your phone:**
 >
 > 🔗 **Live App:** **[https://classflow-three-hazel.vercel.app](https://classflow-three-hazel.vercel.app)**
 
-### How to Explore the App in 30 Seconds
-1. **Sign in with Google** using your own Google account *(syncs your classes to Firebase)* — or tap **Continue in Offline Demo Mode** to explore instantly with pre-loaded courses.
-2. **Try the Student Experience:**
-   - Open **Systems Integration and Architecture 1** → go to **Classwork** → tap **Project 3**.
-   - Expand **"Your work"** at the bottom → tap **`+ Add work`** to attach a `.pdf`, `.docx`, `.pptx`, `.png`, `.jpg`, link, or create a new document.
-   - Tap any attached file to **preview it inline** or **download** it, then tap **Turn in** (and test **Unsubmit**).
-3. **Try the Teacher Experience:**
-   - Open **Mobile App Dev Study Group** (or tap **`+` → Create class** on Home).
-   - Tap **`+`** on **Classwork** to post a new Assignment, Question, Material, or Topic.
-   - Open **Lab 1** → switch to **Student work** to inspect submitted files, add private feedback, enter a grade, and tap **Return**.
-4. **Join a Class:** Tap **`+` → Join class** on Home and enter code **`demo123`** (or any 5–8 character code).
+### How to Explore ClassFlow in 30 Seconds
+1. **Sign in with Google** using your own Google account *(real-time multi-user sync via Firebase + Cloudinary)* — or tap **Continue in Offline Demo Mode** to explore immediately with pre-loaded courses.
+2. **Real Multi-User Teacher ↔ Student Flow:**
+   - **Account 1 (Teacher):** Tap **`+` → Create class**, copy the class code (`ⓘ`), and post a Material or Assignment in **Classwork** (tap `⋮` anytime to **Edit** or **Delete**).
+   - **Account 2 (Student):** Tap **`+` → Join class**, paste the class code, open the posted assignment, expand **"Your work"**, attach a `.pdf`, `.pptx`, `.docx`, `.xlsx`, `.csv`, `.png`, or `.jpg`, preview it inline, and tap **Turn in**.
+   - **Back on Account 1:** Open the assignment’s **Student work** tab to preview & download Account 2’s submission in real time, add private feedback, enter a grade, and tap **Return**.
+3. **Quick Demo Class:** Tap **`+` → Join class** and enter code **`demo123`**.
 
 ---
 
 ## Install ClassFlow on Your Phone (Free, No App Store Needed)
 
-ClassFlow is configured as a full-screen **Progressive Web App (PWA)** with its own home-screen icon:
+ClassFlow is a full-screen **Progressive Web App (PWA)** with its own home-screen icon and zero watermarks:
 
 | Platform | How to Install |
 | :--- | :--- |
-| **iPhone / iPad (Safari)** | Open the live Vercel link in **Safari** → tap **Share (`↑`)** → **Add to Home Screen** → **Add** |
-| **Android (Chrome)** | Open the live Vercel link in **Chrome** → tap **`⋮`** → **Install app** (or **Add to Home screen**) |
+| **iPhone / iPad (Safari)** | Open **[classflow-three-hazel.vercel.app](https://classflow-three-hazel.vercel.app)** in **Safari** → tap **Share (`↑`)** → **Add to Home Screen** → **Add** |
+| **Android (Chrome)** | Open **[classflow-three-hazel.vercel.app](https://classflow-three-hazel.vercel.app)** in **Chrome** → tap **`⋮`** → **Install app** (or **Add to Home screen**) |
 | **Android Standalone `.apk`** | Run `npx eas-cli build --platform android --profile preview` (or double-click `build-apk.bat`) |
 
 ---
 
-## What ClassFlow Can Do
+## Features
 
 | Area | Capabilities |
 | :--- | :--- |
-| **Courses & Home** | Illustrated themed course cards, *"This week"* To-do summary widget, Create class, Join by code, Archive/Restore, Unenroll |
-| **Stream** | Course hero banner, *"Announce something to your class"* composer with file/photo/link attachments, unified activity feed, and class comments |
-| **Classwork** | Topic filters, topic-grouped Assignments, Quizzes, Questions (with interactive choices), and Materials |
-| **"Your work" Submission Sheet** | Expandable bottom sheet with live status (`Assigned`, `Missing`, `Turned in`, `Done late`, `96/100`), **Mark as done / Turn in / Unsubmit** flow, and **Private comments** |
-| **Built-in File Viewer & Downloader** | Inline **PDF.js** `<canvas>` viewer with page switcher & zoom, client-side **`.docx` / `.pptx` / `.xlsx`** preview, full-screen image viewer, and one-tap **Download** across iOS, Android & Desktop |
-| **Teacher Grading** | `Instructions` & `Student work` tabs, `Turned in / Assigned / Graded` counters, student file inspection, numeric grading, and **Return** |
+| **Multi-User Classes** | Create classes with unique codes, join real classes across different Google accounts, live roster & coursework sync via Firestore `shared_courses` |
+| **Stream** | Course hero banner, *"Announce something to your class"* composer with previewable attachments, unified activity feed, and class comments |
+| **Classwork & Management** | Topic filters, Assignments, Quizzes, Questions, and Materials — with a **3-dot (`⋮`) menu** for teachers to **Edit** (including files) or **Delete** uploads anytime |
+| **"Your work" Submission Sheet** | Expandable bottom sheet with live status (`Assigned`, `Missing`, `Turned in`, `Done late`, graded score), instant one-tap **Mark as done / Turn in / Unsubmit**, and **Private comments** |
+| **Universal File Viewer & Downloader** | **Microsoft PowerPoint Online** pixel-exact `.pptx` viewer (via Cloudinary) + offline slide deck viewer, inline **PDF.js** `<canvas>` viewer with page controls & zoom, **Excel / CSV** spreadsheet grid with sheet tabs, **Word (`.docx`)** formatted document viewer, full-screen image viewer, and one-tap **Download** across iOS, Android & Desktop |
+| **Teacher Grading** | `Instructions` & `Student work` tabs, `Turned in / Assigned / Graded` counters, student file preview & download, numeric grading, and **Return** |
 | **Productivity Views** | **To-do** (`Assigned / Missing / Done`), 14-day **Calendar** agenda, **Notifications** feed, **Classroom folders**, and **Archived classes** |
-| **Authentication & Sync** | Real **Sign in with Google** (Firebase Auth), real-time **Cloud Firestore** sync, **Firebase Storage** uploads, and offline `AsyncStorage` persistence |
 
 ### Supported Attachment Formats
 - **Documents:** `.pdf`, `.docx`, `.doc`, `.txt`, `.md`, in-app Docs
@@ -83,35 +79,48 @@ npx expo start
 > On Windows, you can also double-click **`start-classroom.bat`**.
 
 ### Deploy to Vercel (1-Click Auto-Deploy)
-This repository includes `vercel.json` pre-configured for Expo Web + iOS PWA tags:
+This repository includes `vercel.json` pre-configured for Expo Web + iOS PWA meta tags:
 1. Import **`francisconguis/ClassFlow`** on [Vercel](https://vercel.com).
-2. Copy keys from `.env.example` into **Vercel → Settings → Environment Variables** (`EXPO_PUBLIC_FIREBASE_*`).
-3. Click **Deploy** — Vercel builds `dist/` automatically on every push to `main`.
+2. Add your environment variables from `.env.example` under **Vercel → Settings → Environment Variables**:
+   - `EXPO_PUBLIC_FIREBASE_*` (Firebase Auth & Cloud Firestore)
+   - `EXPO_PUBLIC_CLOUDINARY_CLOUD_NAME` & `EXPO_PUBLIC_CLOUDINARY_UPLOAD_PRESET` (Cloudinary free file storage)
+3. Click **Deploy** — Vercel rebuilds `dist/` automatically on every push to `main`.
 4. Add your `*.vercel.app` domain under **Firebase Console → Authentication → Settings → Authorized domains**.
 
-For full Firebase & standalone APK setup instructions, see **[SETUP_STANDALONE_AND_FIREBASE.md](./SETUP_STANDALONE_AND_FIREBASE.md)**.
+For full setup details, see **[SETUP_STANDALONE_AND_FIREBASE.md](./SETUP_STANDALONE_AND_FIREBASE.md)**.
 
 ---
 
 ## Tech Stack & Project Structure
 
 - **Framework:** React Native + Expo SDK 58 + TypeScript
-- **Auth & Cloud:** Firebase Auth (Google), Cloud Firestore, Firebase Storage, AsyncStorage
-- **File Viewing:** `pdfjs-dist` (PDF.js canvas), `jszip` (`.docx` / `.pptx` / `.xlsx` client-side preview), `expo-document-picker`, `expo-image-picker`, `expo-sharing`
+- **Auth & Cloud Sync:** Firebase Auth (Google Sign-In), Cloud Firestore (`shared_courses`, `course_codes`, `shared_files`), AsyncStorage
+- **File Storage & Viewing:** Cloudinary (direct binary uploads), Microsoft Office Online embed, `pdfjs-dist` (PDF.js canvas), `xlsx` (SheetJS), `jszip`, `expo-document-picker`, `expo-image-picker`, `expo-sharing`
 - **Hosting:** Vercel (`vercel.json` + `scripts/inject-pwa-tags.js`)
 
 ```text
-├── App.tsx                         # Auth gate & navigation stack
-├── app.json / eas.json             # Expo iOS, Android & Web PWA configuration
-├── vercel.json                     # Vercel auto-build & SPA rewrite config
-├── public/                         # Web manifest & iOS apple-touch-icon assets
-├── scripts/inject-pwa-tags.js      # Injects iOS PWA meta tags & MaterialIcons font
+├── App.tsx                           # Auth gate, ErrorBoundary & navigation stack
+├── app.json / eas.json               # Expo iOS, Android & Web PWA configuration
+├── vercel.json                       # Vercel auto-build & SPA rewrite config
+├── public/                           # Web manifest & iOS apple-touch-icon assets
+├── scripts/inject-pwa-tags.js        # Injects iOS PWA tags & MaterialIcons font
 └── src/
-    ├── config/firebase.ts          # Firebase Auth, Firestore & Storage setup
-    ├── context/                    # AuthContext & ClassroomContext
-    ├── data/seedData.ts            # Demo courses, assignments & submissions
-    ├── theme/classroomTheme.ts     # Material 3 colors & course banner themes
-    ├── utils/                      # Date helpers, cross-platform alerts & Office preview
-    ├── components/                 # Drawer, PDF.js viewer, Attachment sheet/preview, Modals
-    └── screens/                    # SignIn, Home, Course, Assignment, Todo, Calendar, etc.
+    ├── config/firebase.ts            # Firebase Auth & Firestore setup
+    ├── context/                      # AuthContext & ClassroomContext (real-time sync)
+    ├── data/seedData.ts              # Demo courses, assignments & submissions
+    ├── theme/classroomTheme.ts       # Material 3 colors & course banner themes
+    ├── utils/
+    │   ├── cloudinaryUpload.ts       # Cloudinary unsigned binary file uploads
+    │   ├── sharedFileStore.ts        # Cross-account file sync (Cloudinary + Firestore fallback)
+    │   ├── officePreview.ts          # Client-side PPTX, XLSX/CSV & DOCX parsers
+    │   ├── confirmAlert.ts           # Cross-platform alerts
+    │   └── dateUtils.ts              # Date & submission badge helpers
+    ├── components/
+    │   ├── PdfCanvasViewer.tsx       # Inline PDF.js canvas viewer (iOS, Android, Desktop)
+    │   ├── OfficePreviewViewer.tsx   # Slides, Spreadsheet grid & Document viewer
+    │   ├── AttachmentPreviewModal.tsx# Universal file viewer & downloader
+    │   ├── AddAttachmentSheet.tsx    # File, photo, camera, link & doc picker
+    │   ├── CreateClassworkModal.tsx  # Create & edit Assignments, Materials, Questions
+    │   └── ClassroomDrawer.tsx       # Slide-out navigation drawer
+    └── screens/                      # SignIn, Home, Course, Assignment, Todo, Calendar, etc.
 ```
