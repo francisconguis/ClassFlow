@@ -61,6 +61,14 @@ export const AssignmentDetailScreen: React.FC<Props> = ({
   const [workExpanded, setWorkExpanded] = useState(false);
   const [addWorkOpen, setAddWorkOpen] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 2600);
+  };
 
   // Class comments modal
   const [classCommentsOpen, setClassCommentsOpen] = useState(false);
@@ -123,31 +131,13 @@ export const AssignmentDetailScreen: React.FC<Props> = ({
   };
 
   const handleTurnInPress = () => {
-    if (myAttachments.length === 0) {
-      showConfirm(
-        'Mark as done?',
-        `You didn't attach work for "${item.title}", so your teacher will just see it's done.`,
-        'Mark as done',
-        () => turnInWork(item.id)
-      );
-    } else {
-      const count = myAttachments.length;
-      showConfirm(
-        'Turn in your work?',
-        `${count} attachment${count > 1 ? 's' : ''} will be submitted for "${item.title}".`,
-        'Turn in',
-        () => turnInWork(item.id)
-      );
-    }
+    turnInWork(item.id);
+    showToast(myAttachments.length > 0 ? 'Work turned in' : 'Marked as done');
   };
 
   const handleUnsubmitPress = () => {
-    showConfirm(
-      'Unsubmit?',
-      'Unsubmit to add or change attachments. Don’t forget to resubmit once you’re done.',
-      'Unsubmit',
-      () => unsubmitWork(item.id)
-    );
+    unsubmitWork(item.id);
+    showToast('Work unsubmitted');
   };
 
   const handleSendPrivateComment = () => {
@@ -174,11 +164,10 @@ export const AssignmentDetailScreen: React.FC<Props> = ({
       return;
     }
     gradeAndReturnSubmission(item.id, gradingSub.studentId, numeric);
-    showNotice(
-      'Work returned',
-      `Returned ${numeric}${item.points ? `/${item.points}` : ''} to ${gradingSub.studentName}.`
-    );
     setGradingStudentId(null);
+    showToast(
+      `Returned ${numeric}${item.points ? `/${item.points}` : ''} to ${gradingSub.studentName}`
+    );
   };
 
   const turnedInCount = studentSubsList.filter(
@@ -694,6 +683,12 @@ export const AssignmentDetailScreen: React.FC<Props> = ({
         attachment={previewAttachment}
         onClose={() => setPreviewAttachment(null)}
       />
+
+      {!!toastMessage && (
+        <View style={styles.toastBar} pointerEvents="none">
+          <Text style={styles.toastText}>{toastMessage}</Text>
+        </View>
+      )}
     </SafeAreaView>
   );
 };
@@ -1086,5 +1081,22 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: COLORS.textSecondary,
     marginLeft: 6,
+  },
+  toastBar: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    bottom: 92,
+    backgroundColor: '#323232',
+    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    alignItems: 'center',
+    elevation: 10,
+  },
+  toastText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '500',
   },
 });

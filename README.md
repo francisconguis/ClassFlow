@@ -22,7 +22,7 @@
 
 > **Open the live web app directly in your browser or install it on your phone:**
 >
-> 🔗 **Live App:** Check the **Website link** in the GitHub *About* panel on the right (or open your Vercel deployment URL)
+> 🔗 **Live App:** **[https://classflow-three-hazel.vercel.app](https://classflow-three-hazel.vercel.app)**
 
 ### How to Explore the App in 30 Seconds
 1. **Sign in with Google** using your own Google account *(syncs your classes to Firebase)* — or tap **Continue in Offline Demo Mode** to explore instantly with pre-loaded courses.
