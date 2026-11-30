@@ -43,8 +43,8 @@ function sanitizeAttachmentForCloud(att: Attachment): Attachment {
     addedAt: att.addedAt,
   };
   if (att.url) clean.url = att.url;
-  // Allow up to ~350KB data URLs so students & teachers can view/download each other's files via Firestore
-  if (att.uri && (!att.uri.startsWith('data:') || att.uri.length < 350_000)) {
+  // Never store dead browser-local blob: or file:// URIs in Firestore; only small data: URIs if no cloud URL
+  if (!att.url && att.uri && att.uri.startsWith('data:') && att.uri.length < 350_000) {
     clean.uri = att.uri;
   }
   if (att.mimeType) clean.mimeType = att.mimeType;

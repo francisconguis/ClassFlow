@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Modal,
@@ -16,6 +17,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Attachment, OfficePreviewData } from '../types/classroom';
 import { COLORS } from '../theme/classroomTheme';
 import { extractOfficePreviewData, isImageFile } from '../utils/officePreview';
+import { isCloudinaryConfigured, uploadToCloudinary } from '../utils/cloudinaryUpload';
 
 interface Props {
   visible: boolean;
@@ -33,6 +35,7 @@ export const AddAttachmentSheet: React.FC<Props> = ({
   onAddAttachment,
 }) => {
   const [mode, setMode] = useState<SheetMode>('menu');
+  const [uploading, setUploading] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
   const [linkTitle, setLinkTitle] = useState('');
   const [docTitle, setDocTitle] = useState('');
@@ -111,27 +114,32 @@ export const AddAttachmentSheet: React.FC<Props> = ({
         multiple: false,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
+        setUploading(true);
         const file = result.assets[0];
-        const { persistentUri, docContent, previewData } = await readFileForPreview(
-          file.uri,
-          (file as any).file,
-          file.mimeType,
-          file.name
-        );
+        const filename = file.name || 'Uploaded File';
+        const [{ persistentUri, docContent, previewData }, cloudUrl] = await Promise.all([
+          readFileForPreview(file.uri, (file as any).file, file.mimeType, filename),
+          isCloudinaryConfigured
+            ? uploadToCloudinary(file.uri, filename, file.mimeType)
+            : Promise.resolve(null),
+        ]);
         onAddAttachment({
           id: `att-${Date.now()}`,
-          type: isImageFile(file.name, file.mimeType) ? 'image' : 'file',
-          name: file.name || 'Uploaded File',
+          type: isImageFile(filename, file.mimeType) ? 'image' : 'file',
+          name: filename,
           uri: persistentUri,
+          url: cloudUrl || undefined,
           mimeType: file.mimeType,
           sizeBytes: file.size,
           docContent,
           previewData,
           addedAt: new Date().toISOString(),
         });
+        setUploading(false);
         resetAndClose();
       }
     } catch {
+      setUploading(false);
       Alert.alert('File Picker Error', 'Could not open document picker.');
     }
   };
@@ -148,18 +156,26 @@ export const AddAttachmentSheet: React.FC<Props> = ({
           quality: 0.85,
         });
         if (!res.canceled && res.assets[0]) {
+          setUploading(true);
           const asset = res.assets[0];
           const name = asset.fileName || `Photo_${new Date().toISOString().slice(0, 10)}.jpg`;
-          const { persistentUri } = await readFileForPreview(asset.uri, undefined, asset.mimeType, name);
+          const [{ persistentUri }, cloudUrl] = await Promise.all([
+            readFileForPreview(asset.uri, undefined, asset.mimeType, name),
+            isCloudinaryConfigured
+              ? uploadToCloudinary(asset.uri, name, asset.mimeType || 'image/jpeg')
+              : Promise.resolve(null),
+          ]);
           onAddAttachment({
             id: `att-${Date.now()}`,
             type: 'image',
             name,
             uri: persistentUri,
+            url: cloudUrl || undefined,
             mimeType: asset.mimeType || 'image/jpeg',
             sizeBytes: asset.fileSize,
             addedAt: new Date().toISOString(),
           });
+          setUploading(false);
           resetAndClose();
         }
       } else {
@@ -173,22 +189,31 @@ export const AddAttachmentSheet: React.FC<Props> = ({
           quality: 0.85,
         });
         if (!res.canceled && res.assets[0]) {
+          setUploading(true);
           const asset = res.assets[0];
           const name = asset.fileName || `Image_${Date.now().toString().slice(-4)}.jpg`;
-          const { persistentUri } = await readFileForPreview(asset.uri, undefined, asset.mimeType, name);
+          const [{ persistentUri }, cloudUrl] = await Promise.all([
+            readFileForPreview(asset.uri, undefined, asset.mimeType, name),
+            isCloudinaryConfigured
+              ? uploadToCloudinary(asset.uri, name, asset.mimeType || 'image/jpeg')
+              : Promise.resolve(null),
+          ]);
           onAddAttachment({
             id: `att-${Date.now()}`,
             type: 'image',
             name,
             uri: persistentUri,
+            url: cloudUrl || undefined,
             mimeType: asset.mimeType || 'image/jpeg',
             sizeBytes: asset.fileSize,
             addedAt: new Date().toISOString(),
           });
+          setUploading(false);
           resetAndClose();
         }
       }
     } catch {
+      setUploading(false);
       Alert.alert('Image Error', 'Could not select image.');
     }
   };
@@ -234,7 +259,12 @@ export const AddAttachmentSheet: React.FC<Props> = ({
         <View style={styles.sheet}>
           <View style={styles.handle} />
 
-          {mode === 'menu' && (
+          {uploading ? (
+            <View style={styles.uploadingBox}>
+              <ActivityIndicator size="large" color={COLORS.googleBlue} />
+              <Text style={styles.uploadingText}>Uploading file to cloud...</Text>
+            </View>
+          ) : mode === 'menu' && (
             <>
               <Text style={styles.sheetTitle}>{title}</Text>
               <View style={styles.grid}>
@@ -401,6 +431,17 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     textAlign: 'center',
     marginBottom: 20,
+  },
+  uploadingBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 44,
+  },
+  uploadingText: {
+    marginTop: 14,
+    fontSize: 15,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
   },
   grid: {
     flexDirection: 'row',

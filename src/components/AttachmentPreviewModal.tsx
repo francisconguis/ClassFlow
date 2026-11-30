@@ -177,10 +177,17 @@ export const AttachmentPreviewModal: React.FC<Props> = ({ attachment: rawAttachm
         let href = activeSource;
         let shouldRevoke = false;
 
-        if (href && href.startsWith('data:')) {
-          const blob = await (await fetch(href)).blob();
-          href = URL.createObjectURL(blob);
-          shouldRevoke = true;
+        if (href && (href.startsWith('data:') || /^https?:\/\//i.test(href))) {
+          try {
+            const resp = await fetch(href);
+            if (resp.ok) {
+              const blob = await resp.blob();
+              href = URL.createObjectURL(blob);
+              shouldRevoke = true;
+            }
+          } catch {
+            // keep direct href fallback
+          }
         } else if (!href && activeAtt.docContent) {
           const blob = new Blob([activeAtt.docContent], { type: 'text/plain;charset=utf-8' });
           href = URL.createObjectURL(blob);
